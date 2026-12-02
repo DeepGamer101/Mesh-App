@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mesh Link</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="top"><div class="brand"><span class="mark" aria-hidden="true">⌁</span> Mesh Link</div><span class="protocol">MESHTASTIC / BLE</span></header>
+  <main>
+    <h1>Mesh Messenger</h1>
+    <p class="intro">Connect to your radio, choose a channel, and send a message over the mesh.</p>
+    <div class="layout">
+      <aside>
+        <section class="panel">
+          <h2>Device</h2>
+          <p class="state"><span id="dot"></span><span id="device">Disconnected</span></p>
+          <button id="connect" class="secondary">Connect via Bluetooth</button>
+        </section>
+        <section class="panel">
+          <div class="row"><h2>Channels</h2><button id="add" class="quiet" disabled>+ Add</button></div>
+          <div id="channels" class="channels">Connect a radio to load its channels.</div>
+        </section>
+      </aside>
+      <section class="panel composer">
+        <h2>Compose message</h2>
+        <form id="compose">
+          <div class="fields">
+            <label>Channel<select id="target" required disabled><option value="">Select a channel</option></select></label>
+            <label>Format<select id="format"><option value="plain">Plain text</option><option value="label">Label + message</option><option value="json">JSON</option></select></label>
+          </div>
+          <label id="label-field" hidden>Label<input id="prefix" maxlength="40" placeholder="Check-in"></label>
+          <label>Message<textarea id="message" rows="5" maxlength="2048" placeholder="Write your message…" required></textarea></label>
+          <div class="row preview-title"><h3>Transmission preview</h3><output id="size">0 / 200 bytes</output></div>
+          <pre id="preview">Your formatted message will appear here.</pre>
+          <button id="send" class="primary" type="submit" disabled>Send to channel</button>
+        </form>
+      </section>
+    </div>
+    <p id="status" role="status" aria-live="polite"></p>
+  </main>
+  <dialog id="channel-dialog">
+    <form id="channel-form">
+      <div class="row"><h2>Add a channel</h2><button type="button" id="close" class="quiet" aria-label="Close">×</button></div>
+      <label>Channel name<input id="channel-name" required maxlength="11" autocomplete="off" placeholder="Field team"></label>
+      <label>Shared key<input id="channel-key" type="password" required autocomplete="off" maxlength="64" placeholder="Base64 key"></label>
+      <p class="hint">Use the same channel name and key on each radio.</p>
+      <p id="channel-error" role="status"></p>
+      <button class="primary" type="submit">Save to radio</button>
+    </form>
+  </dialog>
+</body>
+</html>
