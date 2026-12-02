@@ -12,8 +12,13 @@ const channelForm = byId("channel-form");
 const channelError = byId("channel-error");
 const send = byId("send");
 const MAX_BYTES = 200;
+const MAX_HISTORY = 250;
+const historyCache = new Map();
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
 let radio;
+let lastRadio;
 let busy = false;
+let poll;
 
 function status(text, error = false) {
   byId("status").textContent = text;
@@ -30,7 +35,7 @@ function formattedMessage() {
 
 function render() {
   const connected = Boolean(radio?.device.gatt.connected && radio.node);
-  const channels = connected ? radio.channels.filter(channel => channel.role > 0) : [];
+  const channels = lastRadio?.channels.filter(channel => channel.role > 0) ?? [];
   const selected = target.value;
   target.replaceChildren(new Option("Select a channel", ""));
   const list = byId("channels");
@@ -47,6 +52,7 @@ function render() {
     item.addEventListener("click", () => {
       target.value = item.dataset.index;
       updateComposer();
+      renderHistory();
     });
     list.append(item);
   }
@@ -59,6 +65,7 @@ function render() {
   byId("dot").classList.toggle("online", connected);
   byId("device").textContent = connected ? radio.device.name || "Meshtastic radio" : busy && !radio?.node ? "Connecting…" : "Disconnected";
   updateComposer();
+  renderHistory();
 }
 
 function updateComposer() {
@@ -72,9 +79,104 @@ function updateComposer() {
   for (const item of byId("channels").querySelectorAll("button")) {
     item.setAttribute("aria-pressed", item.dataset.index === target.value);
   }
-  send.disabled = busy || target.disabled || target.value === "" || !payload || bytes > MAX_BYTES ||
+  send.disabled = busy || !radio?.device.gatt.connected || !radio.node || target.disabled || target.value === "" || !payload || bytes > MAX_BYTES ||
     (prefix.required && !prefix.value.trim());
 }
+
+function storageKey(connection, channel) {
+  return "mesh-link.history." + JSON.stringify([connection.node, channel.index, channel.name, channel.fingerprint]);
+}
+
+function reportStorageError() {
+  byId("history-storage").textContent = "Browser storage is unavailable. New messages are kept until this page closes.";
+}
+
+function readHistory(key) {
+  if (!historyCache.has(key)) {
+    let entries = [];
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) ?? "[]");
+      if (Array.isArray(saved)) entries = saved;
+    } catch {
+      reportStorageError();
+    }
+    historyCache.set(key, entries);
+  }
+  return historyCache.get(key);
+}
+
+function record(connection, entry) {
+  const channel = connection.channels.find(item => item.index === entry.channel && item.role > 0);
+  if (!channel) return false;
+  const key = storageKey(connection, channel);
+  const entries = readHistory(key);
+  if (entry.id && entries.some(item => item.id === entry.id && item.sender === entry.sender)) return false;
+  entries.push(entry);
+  if (entries.length > MAX_HISTORY) entries.shift();
+  try {
+    localStorage.setItem(key, JSON.stringify(entries));
+  } catch {
+    reportStorageError();
+  }
+  return true;
+}
+
+function renderHistory() {
+  const channel = lastRadio?.channels.find(item => String(item.index) === target.value && item.role > 0);
+  const entries = channel ? readHistory(storageKey(lastRadio, channel)) : [];
+  const list = byId("history-list");
+  const empty = byId("history-empty");
+  byId("history-channel").textContent = channel ? "#" + target.selectedOptions[0].textContent : "";
+  empty.textContent = channel ? "No messages recorded on this channel yet." : "Connect a radio and select a channel to view its messages.";
+  empty.hidden = entries.length > 0;
+  list.hidden = !entries.length;
+  list.replaceChildren();
+  for (const entry of [...entries].reverse()) {
+    const item = document.createElement("li");
+    const meta = document.createElement("div");
+    meta.className = "history-meta";
+    const direction = document.createElement("strong");
+    if (entry.direction === "sent") {
+      direction.className = "sent";
+      direction.textContent = "Sent to radio";
+    } else {
+      direction.textContent = entry.sender ? "Received from !" + entry.sender.toString(16).padStart(8, "0") : "Received";
+    }
+    const stamp = document.createElement("time");
+    stamp.dateTime = new Date(entry.time).toISOString();
+    stamp.textContent = dateFormat.format(entry.time);
+    const body = document.createElement("p");
+    body.className = "history-text";
+    body.textContent = entry.text;
+    meta.append(direction, stamp);
+    item.append(meta, body);
+    list.append(item);
+  }
+}
+
+function collectIncoming(connection) {
+  let total = 0;
+  for (const message of connection.takeIncoming()) {
+    if (message.sender === connection.node) continue;
+    if (record(connection, { ...message, direction: "received" })) total++;
+  }
+  if (total) {
+    renderHistory();
+    byId("history-update").textContent = total === 1 ? "New channel message received." : total + " new channel messages received.";
+  }
+}
+
+setInterval(() => {
+  if (!radio?.node || !radio.device.gatt.connected || busy || poll) return;
+  const connection = radio;
+  poll = connection.drain().then(() => {
+    if (radio === connection) collectIncoming(connection);
+  }).catch(error => {
+    if (radio === connection && connection.device.gatt.connected) status("Bluetooth read failed. " + error.message, true);
+  }).finally(() => {
+    poll = undefined;
+  });
+}, 750);
 
 connect.addEventListener("click", async () => {
   if (radio?.device.gatt.connected) {
@@ -97,7 +199,11 @@ connect.addEventListener("click", async () => {
     }, { once: true });
     status("Reading channel settings…");
     await connection.open();
-    if (radio === connection) status("Radio connected. Channels loaded.");
+    if (radio === connection) {
+      lastRadio = connection;
+      collectIncoming(connection);
+      status("Radio connected. Channels loaded.");
+    }
   } catch (error) {
     const failed = radio;
     radio = undefined;
@@ -148,7 +254,10 @@ channelForm.addEventListener("submit", async event => {
   for (const control of channelForm.elements) control.disabled = true;
   render();
   try {
-    const index = await radio.addChannel(name, key);
+    const connection = radio;
+    await poll;
+    const index = await connection.addChannel(name, key);
+    collectIncoming(connection);
     render();
     target.value = index;
     dialog.close();
@@ -163,6 +272,7 @@ channelForm.addEventListener("submit", async event => {
 });
 
 byId("compose").addEventListener("input", updateComposer);
+target.addEventListener("change", renderHistory);
 byId("compose").addEventListener("submit", async event => {
   event.preventDefault();
   if (send.disabled) return;
@@ -172,7 +282,10 @@ byId("compose").addEventListener("submit", async event => {
   busy = true;
   render();
   try {
-    await radio.sendText(channel, payload);
+    const connection = radio;
+    await poll;
+    const id = await connection.sendText(channel, payload);
+    record(connection, { channel, direction: "sent", sender: connection.node, id, time: Date.now(), text: payload });
     status(`Sent to the radio for #${name}.`);
   } catch (error) {
     status(error.message, true);

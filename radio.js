@@ -4,6 +4,7 @@ const TO_RADIO = "f75c76d2-129e-4dad-a1dd-7866124401e7";
 const FROM_RADIO = "2c55e69e-4993-11ed-b878-0242ac120002";
 export const utf8 = new TextEncoder();
 const decoder = new TextDecoder();
+const fixedValue = bytes => bytes && new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, true);
 
 function varint(value) {
   const bytes = [];
@@ -67,6 +68,7 @@ export class Radio {
   constructor(device) {
     this.device = device;
     this.channels = [];
+    this.incoming = [];
   }
 
   async open() {
@@ -81,6 +83,37 @@ export class Radio {
     await this.outbox.writeValueWithResponse(Uint8Array.from(bytes));
   }
 
+  async read() {
+    const value = await this.inbox.readValue();
+    if (!value.byteLength) return null;
+    const response = fields(new Uint8Array(value.buffer, value.byteOffset, value.byteLength));
+    if (response.has(2)) {
+      const packet = fields(response.get(2));
+      const data = fields(packet.get(4) ?? []);
+      if (fixedValue(packet.get(2)) === 0xffffffff && data.get(1) === 1 && data.has(2)) {
+        const received = fixedValue(packet.get(7));
+        this.incoming.push({
+          channel: packet.get(3) ?? 0,
+          sender: fixedValue(packet.get(1)),
+          id: fixedValue(packet.get(6)),
+          time: received ? received * 1000 : Date.now(),
+          text: decoder.decode(data.get(2)),
+        });
+      }
+    }
+    return response;
+  }
+
+  async drain() {
+    for (let count = 0; count < 24; count++) {
+      if (!(await this.read())) break;
+    }
+  }
+
+  takeIncoming() {
+    return this.incoming.splice(0);
+  }
+
   async sync() {
     const nonce = packetId();
     let node;
@@ -88,12 +121,11 @@ export class Radio {
     await this.write(uint(3, nonce));
     const deadline = performance.now() + 18000;
     while (performance.now() < deadline) {
-      const value = await this.inbox.readValue();
-      if (!value.byteLength) {
+      const response = await this.read();
+      if (!response) {
         await new Promise(resolve => setTimeout(resolve, 100));
         continue;
       }
-      const response = fields(new Uint8Array(value.buffer, value.byteOffset, value.byteLength));
       if (response.has(3)) node = fields(response.get(3)).get(1);
       if (response.has(10)) {
         const channel = channelFromBytes(response.get(10));
@@ -101,6 +133,11 @@ export class Radio {
       }
       if (response.get(7) === nonce) {
         if (!node || !channels.size) throw new Error("The radio returned incomplete channel settings.");
+        for (const channel of channels.values()) {
+          if (!channel.role) continue;
+          const digest = await crypto.subtle.digest("SHA-256", channel.key);
+          channel.fingerprint = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+        }
         this.node = node;
         this.channels = [...channels.values()].sort((a, b) => a.index - b.index);
         return;
@@ -111,8 +148,10 @@ export class Radio {
 
   async sendPacket(destination, channel, port, payload) {
     const data = [...uint(1, port), ...blob(2, payload)];
-    const packet = [...fixed(2, destination), ...uint(3, channel), ...blob(4, data), ...fixed(6, packetId())];
+    const id = packetId();
+    const packet = [...fixed(2, destination), ...uint(3, channel), ...blob(4, data), ...fixed(6, id)];
     await this.write(blob(1, packet));
+    return id;
   }
 
   sendText(channel, message) {

@@ -40,6 +40,16 @@
       </section>
     </div>
     <p id="status" role="status" aria-live="polite"></p>
+    <section class="panel history" aria-labelledby="history-title">
+      <div class="row history-heading">
+        <h2 id="history-title">Channel history</h2>
+        <span id="history-channel" class="hint"></span>
+      </div>
+      <p id="history-empty" class="hint">Connect a radio and select a channel to view its messages.</p>
+      <ol id="history-list" aria-label="Channel messages" tabindex="0" hidden></ol>
+      <p id="history-storage" class="hint" role="status">This browser saves up to 250 messages per channel. Keep the app connected to receive new messages.</p>
+      <p id="history-update" class="sr-only" aria-live="polite"></p>
+    </section>
   </main>
   <dialog id="channel-dialog">
     <form id="channel-form">
