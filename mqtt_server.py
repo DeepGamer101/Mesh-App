@@ -3,6 +3,7 @@
 import base64
 import json
 import re
+import sys
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -11,6 +12,10 @@ from paho.mqtt import publish
 
 
 class Handler(SimpleHTTPRequestHandler):
+    def log_message(self, format, *args):
+        if sys.stderr is not None:
+            super().log_message(format, *args)
+
     def do_GET(self):
         if self.path == "/api/mqtt/health":
             self.reply(200, result={"service": "mesh-link-mqtt"})
