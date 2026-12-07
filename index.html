@@ -46,7 +46,18 @@
         <span id="history-channel" class="hint"></span>
       </div>
       <p id="history-empty" class="hint">Connect a radio and select a channel to view its messages.</p>
-      <ol id="history-list" aria-label="Channel messages" tabindex="0" hidden></ol>
+      <div id="history-sections" class="history-sections" hidden>
+        <section class="history-group" aria-labelledby="received-title">
+          <h3 id="received-title">Received</h3>
+          <p id="received-empty" class="hint">No received messages yet.</p>
+          <ol id="received-list" aria-labelledby="received-title" tabindex="0" hidden></ol>
+        </section>
+        <section class="history-group" aria-labelledby="sent-title">
+          <h3 id="sent-title">Sent</h3>
+          <p id="sent-empty" class="hint">No sent messages yet.</p>
+          <ol id="sent-list" aria-labelledby="sent-title" tabindex="0" hidden></ol>
+        </section>
+      </div>
       <p id="history-storage" class="hint" role="status">This browser saves up to 250 messages per channel. Keep the app connected to receive new messages.</p>
       <p id="history-update" class="sr-only" aria-live="polite"></p>
     </section>

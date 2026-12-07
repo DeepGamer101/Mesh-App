@@ -124,13 +124,13 @@ function record(connection, entry) {
 function renderHistory() {
   const channel = lastRadio?.channels.find(item => String(item.index) === target.value && item.role > 0);
   const entries = channel ? readHistory(storageKey(lastRadio, channel)) : [];
-  const list = byId("history-list");
-  const empty = byId("history-empty");
   byId("history-channel").textContent = channel ? "#" + target.selectedOptions[0].textContent : "";
-  empty.textContent = channel ? "No messages recorded on this channel yet." : "Connect a radio and select a channel to view its messages.";
-  empty.hidden = entries.length > 0;
-  list.hidden = !entries.length;
-  list.replaceChildren();
+  byId("history-empty").hidden = Boolean(channel);
+  byId("history-sections").hidden = !channel;
+  const received = byId("received-list");
+  const sent = byId("sent-list");
+  received.replaceChildren();
+  sent.replaceChildren();
   for (const entry of [...entries].reverse()) {
     const item = document.createElement("li");
     const meta = document.createElement("div");
@@ -150,8 +150,12 @@ function renderHistory() {
     body.textContent = entry.text;
     meta.append(direction, stamp);
     item.append(meta, body);
-    list.append(item);
+    (entry.direction === "sent" ? sent : received).append(item);
   }
+  received.hidden = !received.childElementCount;
+  sent.hidden = !sent.childElementCount;
+  byId("received-empty").hidden = !received.hidden;
+  byId("sent-empty").hidden = !sent.hidden;
 }
 
 function collectIncoming(connection) {
