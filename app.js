@@ -300,6 +300,12 @@ byId("compose").addEventListener("submit", async event => {
 
 const mqttSender = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
 mqttForm.elements.namedItem("sender").value = "!" + mqttSender.toString(16).padStart(8, "0");
+const mqttKey = mqttForm.elements.namedItem("psk");
+fetch("/api/mqtt/local-settings").then(response => response.ok ? response.json() : {}).then(({ psk }) => {
+  if (typeof psk === "string" && !mqttKey.value) mqttKey.value = psk;
+}).catch(() => {
+  // The static app can still accept the key manually.
+});
 mqttForm.addEventListener("submit", async event => {
   event.preventDefault();
   if (mqttSend.disabled) return;

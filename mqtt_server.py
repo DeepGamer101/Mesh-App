@@ -20,6 +20,17 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path == "/api/mqtt/health":
             self.reply(200, result={"service": "mesh-link-mqtt"})
             return
+        if self.path == "/api/mqtt/local-settings":
+            if self.headers.get("Host") not in {"localhost:8000", "127.0.0.1:8000"}:
+                self.reply(403, "Open Mesh Link on localhost.")
+                return
+            key_file = Path(self.directory) / ".mesh-link-key"
+            try:
+                psk = key_file.read_text(encoding="utf-8").strip()
+            except OSError:
+                psk = ""
+            self.reply(200, result={"psk": psk})
+            return
         super().do_GET()
 
     def send_head(self):
@@ -34,6 +45,7 @@ class Handler(SimpleHTTPRequestHandler):
         body = json.dumps({"error": error} if error else result or {}).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
