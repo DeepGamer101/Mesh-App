@@ -138,7 +138,7 @@ function renderHistory() {
     const direction = document.createElement("strong");
     if (entry.direction === "sent") {
       direction.className = "sent";
-      direction.textContent = "Sent to radio";
+      direction.textContent = entry.queued === true ? "Queued by radio" : "Sent to radio";
     } else {
       direction.textContent = entry.sender ? "Received from !" + entry.sender.toString(16).padStart(8, "0") : "Received";
     }
@@ -284,12 +284,15 @@ byId("compose").addEventListener("submit", async event => {
   try {
     const connection = radio;
     await poll;
-    const id = await connection.sendText(channel, payload);
-    record(connection, { channel, direction: "sent", sender: connection.node, id, time: Date.now(), text: payload });
-    status(`Sent to the radio for #${name}.`);
+    const { id, queued } = await connection.sendText(channel, payload);
+    record(connection, { channel, direction: "sent", sender: connection.node, id, queued, time: Date.now(), text: payload });
+    status(queued
+      ? `Queued by the radio for #${name}. Recipient delivery is unconfirmed.`
+      : `Sent to the radio for #${name}. The radio did not confirm queuing.`);
   } catch (error) {
     status(error.message, true);
   } finally {
+    if (radio?.node) collectIncoming(radio);
     busy = false;
     render();
   }

@@ -117,6 +117,7 @@ export class Radio {
   async sync() {
     const nonce = packetId();
     let node;
+    let hopLimit = 3;
     const channels = new Map();
     await this.write(uint(3, nonce));
     const deadline = performance.now() + 18000;
@@ -127,6 +128,11 @@ export class Radio {
         continue;
       }
       if (response.has(3)) node = fields(response.get(3)).get(1);
+      if (response.has(5)) {
+        const lora = fields(response.get(5)).get(6);
+        const configured = lora && fields(lora).get(8);
+        if (configured) hopLimit = Math.min(configured, 7);
+      }
       if (response.has(10)) {
         const channel = channelFromBytes(response.get(10));
         channels.set(channel.index, channel);
@@ -139,6 +145,7 @@ export class Radio {
           channel.fingerprint = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
         }
         this.node = node;
+        this.hopLimit = hopLimit;
         this.channels = [...channels.values()].sort((a, b) => a.index - b.index);
         return;
       }
@@ -146,16 +153,32 @@ export class Radio {
     throw new Error("Timed out reading channels from the radio.");
   }
 
-  async sendPacket(destination, channel, port, payload) {
+  async sendPacket(destination, channel, port, payload, hopLimit = 0) {
     const data = [...uint(1, port), ...blob(2, payload)];
     const id = packetId();
     const packet = [...fixed(2, destination), ...uint(3, channel), ...blob(4, data), ...fixed(6, id)];
+    if (hopLimit) packet.push(...uint(9, hopLimit));
     await this.write(blob(1, packet));
     return id;
   }
 
-  sendText(channel, message) {
-    return this.sendPacket(0xffffffff, channel, 1, utf8.encode(message));
+  async sendText(channel, message) {
+    const id = await this.sendPacket(0xffffffff, channel, 1, utf8.encode(message), this.hopLimit);
+    const deadline = performance.now() + 2000;
+    while (performance.now() < deadline) {
+      const response = await this.read();
+      if (!response) {
+        await new Promise(resolve => setTimeout(resolve, 80));
+        continue;
+      }
+      if (!response.has(11)) continue;
+      const queue = fields(response.get(11));
+      if (queue.get(4) !== id) continue;
+      const result = queue.get(1) ?? 0;
+      if (result !== 0 && result !== 35) throw new Error(`The radio rejected the message (code ${result}).`);
+      return { id, queued: true };
+    }
+    return { id, queued: false };
   }
 
   async addChannel(name, key) {
