@@ -15,10 +15,10 @@ function varint(value) {
   return [...bytes, value];
 }
 
-const uint = (field, value) => [...varint(field * 8), ...varint(value)];
-const blob = (field, bytes) => [...varint(field * 8 + 2), ...varint(bytes.length), ...bytes];
-const fixed = (field, value) => [field * 8 + 5, value & 255, (value >>> 8) & 255, (value >>> 16) & 255, value >>> 24];
-const packetId = () => crypto.getRandomValues(new Uint32Array(1))[0] || 1;
+export const uint = (field, value) => [...varint(field * 8), ...varint(value)];
+export const blob = (field, bytes) => [...varint(field * 8 + 2), ...varint(bytes.length), ...bytes];
+export const fixed = (field, value) => [field * 8 + 5, value & 255, (value >>> 8) & 255, (value >>> 16) & 255, value >>> 24];
+export const packetId = () => crypto.getRandomValues(new Uint32Array(1))[0] || 1;
 
 function fields(bytes) {
   const values = new Map();

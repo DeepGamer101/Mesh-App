@@ -11,7 +11,7 @@
   <header class="top"><div class="brand"><span class="mark" aria-hidden="true">⌁</span> Mesh Link</div><span class="protocol">MESHTASTIC / BLE</span></header>
   <main>
     <h1>Mesh Messenger</h1>
-    <p class="intro">Connect to your radio, choose a channel, and send a message over the mesh.</p>
+    <p class="intro">Choose a channel and send a message over the mesh.</p>
     <div class="layout">
       <aside>
         <section class="panel">
@@ -25,18 +25,27 @@
         </section>
       </aside>
       <section class="panel composer">
-        <h2>Compose message</h2>
+        <h2>Send a message</h2>
+        <label class="message-field">Message<textarea id="message" rows="3">Hello from Mesh Link!</textarea></label>
+        <p id="message-size" class="hint" aria-live="polite"></p>
         <form id="compose">
-          <div class="fields">
-            <label>Channel<select id="target" required disabled><option value="">Select a channel</option></select></label>
-            <label>Format<select id="format"><option value="plain">Plain text</option><option value="label">Label + message</option><option value="json">JSON</option></select></label>
-          </div>
-          <label id="label-field" hidden>Label<input id="prefix" maxlength="40" placeholder="Check-in"></label>
-          <label>Message<textarea id="message" rows="5" maxlength="2048" placeholder="Write your message…" required></textarea></label>
-          <div class="row preview-title"><h3>Transmission preview</h3><output id="size">0 / 200 bytes</output></div>
-          <pre id="preview">Your formatted message will appear here.</pre>
+          <label>Channel<select id="target" required disabled><option value="">Select a channel</option></select></label>
           <button id="send" class="primary" type="submit" disabled>Send to channel</button>
         </form>
+        <details class="mqtt">
+          <summary>Send via MQTT</summary>
+          <form id="mqtt-form">
+            <label>Broker URL<input name="endpoint" type="url" value="mqtt://mqtt.meshtastic.org:1883" required></label>
+            <label>MQTT root topic<input name="root" value="msh/US" required></label>
+            <label>Mesh channel name<input name="channel" value="SENG3240" required></label>
+            <label>Sender ID for this app<input name="sender" required></label>
+            <label>Channel shared key<input name="psk" type="password" autocomplete="off" placeholder="Base64 AES-256 key"></label>
+            <label>Broker username<input name="username" value="meshdev" autocomplete="off"></label>
+            <label>Broker password<input name="password" type="password" value="large4cats" autocomplete="off"></label>
+            <button class="secondary" type="submit">Send via MQTT</button>
+            <p id="mqtt-status" role="status"></p>
+          </form>
+        </details>
       </section>
     </div>
     <p id="status" role="status" aria-live="polite"></p>

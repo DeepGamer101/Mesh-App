@@ -1,36 +1,30 @@
 import { Radio, utf8 } from "./radio.js";
+import { publishMeshText } from "./mqtt.js";
 
 const byId = id => document.getElementById(id);
 const connect = byId("connect");
 const add = byId("add");
 const target = byId("target");
-const format = byId("format");
-const message = byId("message");
-const prefix = byId("prefix");
 const dialog = byId("channel-dialog");
 const channelForm = byId("channel-form");
 const channelError = byId("channel-error");
 const send = byId("send");
-const MAX_BYTES = 200;
+const message = byId("message");
+const mqttForm = byId("mqtt-form");
+const mqttSend = mqttForm.querySelector("button");
+const MAX_MESSAGE_BYTES = 200;
 const MAX_HISTORY = 250;
 const historyCache = new Map();
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
 let radio;
 let lastRadio;
 let busy = false;
+let mqttBusy = false;
 let poll;
 
 function status(text, error = false) {
   byId("status").textContent = text;
   byId("status").classList.toggle("error", error);
-}
-
-function formattedMessage() {
-  const body = message.value;
-  if (!body.trim()) return "";
-  if (format.value === "json") return JSON.stringify({ message: body });
-  if (format.value === "label" && prefix.value.trim()) return `[${prefix.value.trim()}] ${body}`;
-  return body;
 }
 
 function render() {
@@ -47,12 +41,11 @@ function render() {
     const item = document.createElement("button");
     item.type = "button";
     item.textContent = `# ${title} · ${channel.index}`;
-    item.dataset.index = channel.index;
+    item.dataset.index = String(channel.index);
     item.disabled = busy;
     item.addEventListener("click", () => {
       target.value = item.dataset.index;
-      updateComposer();
-      renderHistory();
+      updateChannelSelection();
     });
     list.append(item);
   }
@@ -64,23 +57,26 @@ function render() {
   connect.textContent = connected ? "Disconnect" : "Connect via Bluetooth";
   byId("dot").classList.toggle("online", connected);
   byId("device").textContent = connected ? radio.device.name || "Meshtastic radio" : busy && !radio?.node ? "Connecting…" : "Disconnected";
-  updateComposer();
-  renderHistory();
+  updateChannelSelection();
 }
 
-function updateComposer() {
-  byId("label-field").hidden = format.value !== "label";
-  prefix.required = format.value === "label";
-  const payload = formattedMessage();
-  const bytes = utf8.encode(payload).length;
-  byId("preview").textContent = payload || "Your formatted message will appear here.";
-  byId("size").textContent = `${bytes} / ${MAX_BYTES} bytes`;
-  byId("size").classList.toggle("error", bytes > MAX_BYTES);
+function updateChannelSelection() {
   for (const item of byId("channels").querySelectorAll("button")) {
     item.setAttribute("aria-pressed", item.dataset.index === target.value);
   }
-  send.disabled = busy || !radio?.device.gatt.connected || !radio.node || target.disabled || target.value === "" || !payload || bytes > MAX_BYTES ||
-    (prefix.required && !prefix.value.trim());
+  updateSendButtons();
+  renderHistory();
+}
+
+function updateSendButtons() {
+  const bytes = utf8.encode(message.value).length;
+  const tooLong = bytes > MAX_MESSAGE_BYTES;
+  const valid = Boolean(message.value.trim()) && !tooLong;
+  const size = byId("message-size");
+  size.textContent = `${bytes} / ${MAX_MESSAGE_BYTES} bytes`;
+  size.classList.toggle("error", tooLong);
+  send.disabled = !valid || busy || !radio?.device.gatt.connected || !radio.node || target.value === "";
+  mqttSend.disabled = !valid || mqttBusy;
 }
 
 function storageKey(connection, channel) {
@@ -275,21 +271,21 @@ channelForm.addEventListener("submit", async event => {
   }
 });
 
-byId("compose").addEventListener("input", updateComposer);
-target.addEventListener("change", renderHistory);
+target.addEventListener("change", updateChannelSelection);
+message.addEventListener("input", updateSendButtons);
 byId("compose").addEventListener("submit", async event => {
   event.preventDefault();
   if (send.disabled) return;
-  const payload = formattedMessage();
+  const text = message.value;
+  const connection = radio;
   const channel = Number(target.value);
   const name = target.selectedOptions[0].textContent;
   busy = true;
   render();
   try {
-    const connection = radio;
     await poll;
-    const { id, queued } = await connection.sendText(channel, payload);
-    record(connection, { channel, direction: "sent", sender: connection.node, id, queued, time: Date.now(), text: payload });
+    const { id, queued } = await connection.sendText(channel, text);
+    record(connection, { channel, direction: "sent", sender: connection.node, id, queued, time: Date.now(), text });
     status(queued
       ? `Queued by the radio for #${name}. Recipient delivery is unconfirmed.`
       : `Sent to the radio for #${name}. The radio did not confirm queuing.`);
@@ -299,6 +295,34 @@ byId("compose").addEventListener("submit", async event => {
     if (radio?.node) collectIncoming(radio);
     busy = false;
     render();
+  }
+});
+
+const mqttSender = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
+mqttForm.elements.namedItem("sender").value = "!" + mqttSender.toString(16).padStart(8, "0");
+mqttForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  if (mqttSend.disabled) return;
+  const text = message.value;
+  const settings = Object.fromEntries(new FormData(mqttForm));
+  settings.endpoint = settings.endpoint.trim();
+  settings.root = settings.root.trim().replace(/\/+$/, "");
+  settings.channel = settings.channel.trim();
+  settings.sender = settings.sender.trim();
+  const feedback = byId("mqtt-status");
+  mqttBusy = true;
+  updateSendButtons();
+  feedback.classList.remove("error");
+  feedback.textContent = "Publishing to the MQTT broker…";
+  try {
+    await publishMeshText(settings, text);
+    feedback.textContent = `Broker acknowledged publication for #${settings.channel}. Mesh delivery is unconfirmed.`;
+  } catch (error) {
+    feedback.classList.add("error");
+    feedback.textContent = error.message;
+  } finally {
+    mqttBusy = false;
+    updateSendButtons();
   }
 });
 
