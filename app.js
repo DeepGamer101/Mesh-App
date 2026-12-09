@@ -1,5 +1,4 @@
 import { Radio, utf8 } from "./radio.js";
-import { publishMeshText } from "./mqtt.js";
 
 const byId = id => document.getElementById(id);
 const connect = byId("connect");
@@ -8,17 +7,12 @@ const target = byId("target");
 const dialog = byId("channel-dialog");
 const channelForm = byId("channel-form");
 const channelError = byId("channel-error");
-const send = byId("send");
-const doorState = byId("door-state");
-const mqttForm = byId("mqtt-form");
-const mqttSend = mqttForm.querySelector("button");
 const MAX_HISTORY = 250;
 const historyCache = new Map();
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
 let radio;
 let lastRadio;
 let busy = false;
-let mqttBusy = false;
 let poll;
 
 function status(text, error = false) {
@@ -63,22 +57,7 @@ function updateChannelSelection() {
   for (const item of byId("channels").querySelectorAll("button")) {
     item.setAttribute("aria-pressed", item.dataset.index === target.value);
   }
-  updateSendButtons();
   renderHistory();
-}
-
-function updateSendButtons() {
-  const valid = doorState.value === "0" || doorState.value === "1";
-  send.disabled = !valid || busy || !radio?.device.gatt.connected || !radio.node || target.value === "";
-  mqttSend.disabled = !valid || mqttBusy;
-}
-
-function doorPayload() {
-  return JSON.stringify({
-    node_id: "jose",
-    timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
-    data_packs: [{ variable: "door_open", value: Number(doorState.value) }],
-  });
 }
 
 function storageKey(connection, channel) {
@@ -274,69 +253,9 @@ channelForm.addEventListener("submit", async event => {
 });
 
 target.addEventListener("change", updateChannelSelection);
-doorState.addEventListener("change", updateSendButtons);
-byId("compose").addEventListener("submit", async event => {
-  event.preventDefault();
-  if (send.disabled) return;
-  const text = doorPayload();
-  const connection = radio;
-  const channel = Number(target.value);
-  const name = target.selectedOptions[0].textContent;
-  busy = true;
-  render();
-  try {
-    await poll;
-    const { id, queued } = await connection.sendText(channel, text);
-    record(connection, { channel, direction: "sent", sender: connection.node, id, queued, time: Date.now(), text });
-    status(queued
-      ? `Queued by the radio for #${name}. Recipient delivery is unconfirmed.`
-      : `Sent to the radio for #${name}. The radio did not confirm queuing.`);
-  } catch (error) {
-    status(error.message, true);
-  } finally {
-    if (radio?.node) collectIncoming(radio);
-    busy = false;
-    render();
-  }
-});
-
-const mqttSender = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
-mqttForm.elements.namedItem("sender").value = "!" + mqttSender.toString(16).padStart(8, "0");
-const mqttKey = mqttForm.elements.namedItem("psk");
-fetch("/api/mqtt/local-settings").then(response => response.ok ? response.json() : {}).then(({ psk }) => {
-  if (typeof psk === "string" && !mqttKey.value) mqttKey.value = psk;
-}).catch(() => {
-  // The static app can still accept the key manually.
-});
-mqttForm.addEventListener("submit", async event => {
-  event.preventDefault();
-  if (mqttSend.disabled) return;
-  const text = doorPayload();
-  const settings = Object.fromEntries(new FormData(mqttForm));
-  settings.endpoint = settings.endpoint.trim();
-  settings.root = settings.root.trim().replace(/\/+$/, "");
-  settings.channel = settings.channel.trim();
-  settings.sender = settings.sender.trim();
-  const feedback = byId("mqtt-status");
-  mqttBusy = true;
-  updateSendButtons();
-  feedback.classList.remove("error");
-  feedback.textContent = "Publishing to the MQTT broker…";
-  try {
-    await publishMeshText(settings, text);
-    feedback.textContent = `Broker acknowledged publication for #${settings.channel}. Mesh delivery is unconfirmed.`;
-  } catch (error) {
-    feedback.classList.add("error");
-    feedback.textContent = error.message;
-  } finally {
-    mqttBusy = false;
-    updateSendButtons();
-  }
-});
 
 const doorForm = byId("door-form");
 const doorToggle = byId("door-toggle");
-const doorLevel = byId("door-level");
 const doorStatus = byId("door-status");
 let doorRunning = false;
 let doorRequest;
@@ -347,7 +266,6 @@ async function updateDoor(path, method) {
     if (!response.ok) throw new Error("Open Mesh Link with the Windows launcher to monitor the door.");
     const status = await response.json();
     doorRunning = status.running;
-    doorLevel.disabled = status.running;
     doorToggle.disabled = status.stopping;
     doorToggle.textContent = status.running ? "Stop door monitoring" : "Start door monitoring";
     doorStatus.textContent = status.stopping ? "Stopping door monitoring…" : status.message;
@@ -362,7 +280,7 @@ doorForm.addEventListener("submit", async event => {
   const pending = doorRequest;
   const request = (async () => {
     await pending;
-    const action = doorRunning ? "stop" : `start?open=${doorLevel.value}`;
+    const action = doorRunning ? "stop" : "start?open=0";
     doorToggle.disabled = true;
     await updateDoor(`/api/door/${action}`, "POST");
   })();
@@ -377,8 +295,13 @@ async function pollDoor() {
   await pending;
   if (doorRequest === pending) doorRequest = undefined;
 }
-pollDoor();
-setInterval(pollDoor, 1500);
+if (["localhost", "127.0.0.1"].includes(location.hostname)) {
+  pollDoor();
+  setInterval(pollDoor, 1500);
+} else {
+  doorToggle.hidden = true;
+  doorStatus.textContent = "Start door monitoring in Mesh Link on the Windows PC connected to the ESP32 by USB.";
+}
 
 render();
 if (!navigator.bluetooth) status("Web Bluetooth is unavailable here. Open this app in a supported browser over HTTPS or localhost.", true);

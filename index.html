@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mesh Link</title>
   <link rel="stylesheet" href="style.css">
-  <script type="module" src="app.js?v=door-state"></script>
+  <script type="module" src="app.js?v=sensor-only"></script>
 </head>
 <body>
   <header class="top"><div class="brand"><span class="mark" aria-hidden="true">⌁</span> Mesh Link</div><span class="protocol">MESHTASTIC / BLE</span></header>
   <main>
     <h1>Mesh Messenger</h1>
-    <p class="intro">Report the door state over Meshtastic.</p>
+    <p class="intro">Monitor door events from your Meshtastic radio.</p>
     <div class="layout">
       <aside>
         <section class="panel">
@@ -25,30 +25,11 @@
         </section>
       </aside>
       <section class="panel composer">
-        <h2>Report door state</h2>
-        <label class="door-state-field">Door state<select id="door-state"><option value="">Choose a state</option><option value="1">Open</option><option value="0">Closed</option></select></label>
-        <form id="compose">
-          <label>Channel<select id="target" required disabled><option value="">Select a channel</option></select></label>
-          <button id="send" class="primary" type="submit" disabled>Send door state</button>
-        </form>
-        <details class="mqtt">
-          <summary>Send via MQTT</summary>
-          <form id="mqtt-form">
-            <label>Broker URL<input name="endpoint" type="url" value="mqtt://mqtt.meshtastic.org:1883" required></label>
-            <label>MQTT root topic<input name="root" value="msh/US" required></label>
-            <label>Mesh channel name<input name="channel" value="SENG3240" required></label>
-            <label>Sender ID for this app<input name="sender" required></label>
-            <label>Channel shared key<input name="psk" type="password" autocomplete="off" placeholder="Base64 AES-256 key"></label>
-            <label>Broker username<input name="username" value="meshdev" autocomplete="off"></label>
-            <label>Broker password<input name="password" type="password" value="large4cats" autocomplete="off"></label>
-            <button class="secondary" type="submit" disabled>Send door state via MQTT</button>
-            <p id="mqtt-status" role="status"></p>
-          </form>
-        </details>
+        <h2>Door monitoring</h2>
+        <label>Channel log<select id="target" disabled><option value="">Select a channel</option></select></label>
         <details class="mqtt">
           <summary>Door sensor</summary>
           <form id="door-form">
-            <label>Door is open when<select id="door-level"><option value="0">Sensor state is 0</option><option value="1">Sensor state is 1</option></select></label>
             <button id="door-toggle" class="secondary" type="submit" disabled>Start door monitoring</button>
             <p id="door-status" role="status">Checking the local bridge…</p>
           </form>
