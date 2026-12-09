@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mesh Link</title>
   <link rel="stylesheet" href="style.css">
-  <script type="module" src="app.js"></script>
+  <script type="module" src="app.js?v=door-monitor"></script>
 </head>
 <body>
   <header class="top"><div class="brand"><span class="mark" aria-hidden="true">⌁</span> Mesh Link</div><span class="protocol">MESHTASTIC / BLE</span></header>
@@ -44,6 +44,14 @@
             <label>Broker password<input name="password" type="password" value="large4cats" autocomplete="off"></label>
             <button class="secondary" type="submit">Send via MQTT</button>
             <p id="mqtt-status" role="status"></p>
+          </form>
+        </details>
+        <details class="mqtt">
+          <summary>Door sensor</summary>
+          <form id="door-form">
+            <label>Door is open when<select id="door-level"><option value="0">Sensor state is 0</option><option value="1">Sensor state is 1</option></select></label>
+            <button id="door-toggle" class="secondary" type="submit" disabled>Start door monitoring</button>
+            <p id="door-status" role="status">Checking the local bridge…</p>
           </form>
         </details>
       </section>

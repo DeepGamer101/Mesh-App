@@ -41,3 +41,13 @@ Open http://localhost:8000. The local server relays encrypted packets to `mqtt.m
 A broker with an MQTT 5 WebSocket listener can also be entered directly. For that path, supplying a shared key enables encrypted packets.
 
 See the [Meshtastic MQTT integration docs](https://meshtastic.org/docs/software/integrations/mqtt/) for topic and gateway configuration.
+
+## Report the door sensor over MQTT
+
+For automatic updates through the app, plug the door radio into this PC by USB and open Mesh Link with the Windows launcher. Expand **Door sensor** and click **Start door monitoring**. The bridge publishes changes for `jose` to `SENG3240` while monitoring is active, even if you close the browser tab. Use **Stop door monitoring** to release COM3. The PC needs the Python packages `meshtastic`, `pyserial`, `cryptography`, and `paho-mqtt`.
+
+Connect the Meshtastic radio over USB and close any terminal or app already using its serial port. From the repo folder, run `python door_sensor.py` and move the door in both directions. The script uses COM3 and the JSON node ID `jose` by default. It prints JSON without publishing during this check.
+
+Verify that opening prints `{"variable":"door_open","value":1}` and closing prints `{"variable":"door_open","value":0}`. If they are reversed, add `--open-level 1`. Use `--node-id your_assigned_name` if the class assigned a different ID.
+
+After confirming the mapping, rerun with `--publish` to send encrypted SENG3240 updates using the local `.mesh-link-key` file. The watcher uses the radio's USB log because the firmware omits native Detection Sensor packets on the public broker. Press Ctrl+C to stop it.

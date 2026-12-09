@@ -7,11 +7,53 @@ import sys
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Event, Lock, Thread
 
 from paho.mqtt import publish
 
 
+LOCAL_HOSTS = {"localhost:8000", "127.0.0.1:8000"}
+
+
+class DoorMonitor:
+    def __init__(self):
+        self.lock = Lock()
+        self.stop_event = Event()
+        self.thread = None
+        self.message = "Plug the door radio into this PC by USB."
+
+    def status(self):
+        with self.lock:
+            running = self.thread is not None and self.thread.is_alive()
+            return {"running": running, "stopping": running and self.stop_event.is_set(), "message": self.message}
+
+    def report(self, message):
+        with self.lock:
+            self.message = message
+
+    def start(self, open_level):
+        with self.lock:
+            if self.thread is not None and self.thread.is_alive():
+                return
+            self.stop_event.clear()
+            self.message = "Opening door radio on COM3…"
+            self.thread = Thread(target=self.run, args=(open_level,), daemon=True)
+            self.thread.start()
+
+    def run(self, open_level):
+        try:
+            from door_sensor import DEFAULT_NODE_ID, DEFAULT_PORT, load_key, watch
+
+            watch(DEFAULT_PORT, DEFAULT_NODE_ID, open_level, load_key(), self.stop_event, self.report)
+        except (OSError, ValueError, ImportError) as error:
+            self.report(f"Door monitor could not run: {error}")
+        else:
+            self.report("Door monitoring stopped.")
+
+
 class Handler(SimpleHTTPRequestHandler):
+    door = DoorMonitor()
+
     def log_message(self, format, *args):
         if sys.stderr is not None:
             super().log_message(format, *args)
@@ -20,8 +62,14 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path == "/api/mqtt/health":
             self.reply(200, result={"service": "mesh-link-mqtt"})
             return
+        if self.path == "/api/door/status":
+            if self.headers.get("Host") not in LOCAL_HOSTS:
+                self.reply(403, "Open Mesh Link on localhost.")
+            else:
+                self.reply(200, result=self.door.status())
+            return
         if self.path == "/api/mqtt/local-settings":
-            if self.headers.get("Host") not in {"localhost:8000", "127.0.0.1:8000"}:
+            if self.headers.get("Host") not in LOCAL_HOSTS:
                 self.reply(403, "Open Mesh Link on localhost.")
                 return
             key_file = Path(self.directory) / ".mesh-link-key"
@@ -51,13 +99,21 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
-        if self.path != "/api/mqtt/publish":
-            self.reply(404, "Unknown endpoint.")
-            return
-        if self.headers.get("Host") not in {"localhost:8000", "127.0.0.1:8000"} or (
+        if self.headers.get("Host") not in LOCAL_HOSTS or (
             self.headers.get("Origin") != f"http://{self.headers.get('Host')}"
         ):
             self.reply(403, "Open Mesh Link at http://localhost:8000.")
+            return
+        if self.path in {"/api/door/start?open=0", "/api/door/start?open=1"}:
+            self.door.start(int(self.path[-1]))
+            self.reply(200, result=self.door.status())
+            return
+        if self.path == "/api/door/stop":
+            self.door.stop_event.set()
+            self.reply(200, result=self.door.status())
+            return
+        if self.path != "/api/mqtt/publish":
+            self.reply(404, "Unknown endpoint.")
             return
         try:
             size = int(self.headers.get("Content-Length", "0"))

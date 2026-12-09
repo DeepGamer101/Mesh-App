@@ -332,5 +332,51 @@ mqttForm.addEventListener("submit", async event => {
   }
 });
 
+const doorForm = byId("door-form");
+const doorToggle = byId("door-toggle");
+const doorLevel = byId("door-level");
+const doorStatus = byId("door-status");
+let doorRunning = false;
+let doorRequest;
+
+async function updateDoor(path, method) {
+  try {
+    const response = await fetch(path, { method, cache: "no-store", signal: AbortSignal.timeout(5000) });
+    if (!response.ok) throw new Error("Open Mesh Link with the Windows launcher to monitor the door.");
+    const status = await response.json();
+    doorRunning = status.running;
+    doorLevel.disabled = status.running;
+    doorToggle.disabled = status.stopping;
+    doorToggle.textContent = status.running ? "Stop door monitoring" : "Start door monitoring";
+    doorStatus.textContent = status.stopping ? "Stopping door monitoring…" : status.message;
+  } catch (error) {
+    doorToggle.disabled = true;
+    doorStatus.textContent = error.name === "TimeoutError" ? "The local bridge did not respond. Retrying…" : error.message;
+  }
+}
+
+doorForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const pending = doorRequest;
+  const request = (async () => {
+    await pending;
+    const action = doorRunning ? "stop" : `start?open=${doorLevel.value}`;
+    doorToggle.disabled = true;
+    await updateDoor(`/api/door/${action}`, "POST");
+  })();
+  doorRequest = request;
+  await request;
+  if (doorRequest === request) doorRequest = undefined;
+});
+async function pollDoor() {
+  if (doorRequest) return;
+  const pending = updateDoor("/api/door/status", "GET");
+  doorRequest = pending;
+  await pending;
+  if (doorRequest === pending) doorRequest = undefined;
+}
+pollDoor();
+setInterval(pollDoor, 1500);
+
 render();
 if (!navigator.bluetooth) status("Web Bluetooth is unavailable here. Open this app in a supported browser over HTTPS or localhost.", true);
