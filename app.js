@@ -9,10 +9,9 @@ const dialog = byId("channel-dialog");
 const channelForm = byId("channel-form");
 const channelError = byId("channel-error");
 const send = byId("send");
-const message = byId("message");
+const doorState = byId("door-state");
 const mqttForm = byId("mqtt-form");
 const mqttSend = mqttForm.querySelector("button");
-const MAX_MESSAGE_BYTES = 200;
 const MAX_HISTORY = 250;
 const historyCache = new Map();
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
@@ -69,14 +68,17 @@ function updateChannelSelection() {
 }
 
 function updateSendButtons() {
-  const bytes = utf8.encode(message.value).length;
-  const tooLong = bytes > MAX_MESSAGE_BYTES;
-  const valid = Boolean(message.value.trim()) && !tooLong;
-  const size = byId("message-size");
-  size.textContent = `${bytes} / ${MAX_MESSAGE_BYTES} bytes`;
-  size.classList.toggle("error", tooLong);
+  const valid = doorState.value === "0" || doorState.value === "1";
   send.disabled = !valid || busy || !radio?.device.gatt.connected || !radio.node || target.value === "";
   mqttSend.disabled = !valid || mqttBusy;
+}
+
+function doorPayload() {
+  return JSON.stringify({
+    node_id: "jose",
+    timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+    data_packs: [{ variable: "door_open", value: Number(doorState.value) }],
+  });
 }
 
 function storageKey(connection, channel) {
@@ -272,11 +274,11 @@ channelForm.addEventListener("submit", async event => {
 });
 
 target.addEventListener("change", updateChannelSelection);
-message.addEventListener("input", updateSendButtons);
+doorState.addEventListener("change", updateSendButtons);
 byId("compose").addEventListener("submit", async event => {
   event.preventDefault();
   if (send.disabled) return;
-  const text = message.value;
+  const text = doorPayload();
   const connection = radio;
   const channel = Number(target.value);
   const name = target.selectedOptions[0].textContent;
@@ -309,7 +311,7 @@ fetch("/api/mqtt/local-settings").then(response => response.ok ? response.json()
 mqttForm.addEventListener("submit", async event => {
   event.preventDefault();
   if (mqttSend.disabled) return;
-  const text = message.value;
+  const text = doorPayload();
   const settings = Object.fromEntries(new FormData(mqttForm));
   settings.endpoint = settings.endpoint.trim();
   settings.root = settings.root.trim().replace(/\/+$/, "");

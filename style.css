@@ -35,8 +35,7 @@ aside, form { display: grid; gap: 1rem; }
 label { display: grid; gap: .35rem; min-width: 0; font-size: .9rem; font-weight: 600; }
 input, select, textarea { min-width: 0; width: 100%; margin: 0; background: #0e1a1d; color: inherit; border: 1px solid var(--border); border-radius: .55rem; padding: .65rem .75rem; font: inherit; }
 select { appearance: none; padding-right: 1.8rem; background-image: linear-gradient(45deg, transparent 50%, #a0b3b6 50%), linear-gradient(135deg, #a0b3b6 50%, transparent 50%); background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
-textarea { resize: vertical; }
-.message-field { margin-top: .75rem; }
+.door-state-field { margin-top: .75rem; }
 .mqtt { margin-top: 1rem; }
 .mqtt summary { cursor: pointer; }
 .mqtt form { margin-top: .75rem; }

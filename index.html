@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mesh Link</title>
   <link rel="stylesheet" href="style.css">
-  <script type="module" src="app.js?v=door-monitor"></script>
+  <script type="module" src="app.js?v=door-state"></script>
 </head>
 <body>
   <header class="top"><div class="brand"><span class="mark" aria-hidden="true">⌁</span> Mesh Link</div><span class="protocol">MESHTASTIC / BLE</span></header>
   <main>
     <h1>Mesh Messenger</h1>
-    <p class="intro">Choose a channel and send a message over the mesh.</p>
+    <p class="intro">Report the door state over Meshtastic.</p>
     <div class="layout">
       <aside>
         <section class="panel">
@@ -25,12 +25,11 @@
         </section>
       </aside>
       <section class="panel composer">
-        <h2>Send a message</h2>
-        <label class="message-field">Message<textarea id="message" rows="3">Hello from Mesh Link!</textarea></label>
-        <p id="message-size" class="hint" aria-live="polite"></p>
+        <h2>Report door state</h2>
+        <label class="door-state-field">Door state<select id="door-state"><option value="">Choose a state</option><option value="1">Open</option><option value="0">Closed</option></select></label>
         <form id="compose">
           <label>Channel<select id="target" required disabled><option value="">Select a channel</option></select></label>
-          <button id="send" class="primary" type="submit" disabled>Send to channel</button>
+          <button id="send" class="primary" type="submit" disabled>Send door state</button>
         </form>
         <details class="mqtt">
           <summary>Send via MQTT</summary>
@@ -42,7 +41,7 @@
             <label>Channel shared key<input name="psk" type="password" autocomplete="off" placeholder="Base64 AES-256 key"></label>
             <label>Broker username<input name="username" value="meshdev" autocomplete="off"></label>
             <label>Broker password<input name="password" type="password" value="large4cats" autocomplete="off"></label>
-            <button class="secondary" type="submit">Send via MQTT</button>
+            <button class="secondary" type="submit" disabled>Send door state via MQTT</button>
             <p id="mqtt-status" role="status"></p>
           </form>
         </details>

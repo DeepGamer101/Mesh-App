@@ -16,7 +16,7 @@ Open http://localhost:8000 in a Web Bluetooth-capable browser such as desktop Ch
 
 1. Turn on the radio and enable Bluetooth. Select **Connect via Bluetooth**, pick the radio, and enter its pairing PIN if prompted.
 2. Choose one of the radio's active channels.
-3. Edit the **Message** field and select **Send to channel** to broadcast it over the selected channel.
+3. Choose **Open** or **Closed** and select **Send door state**. The app generates the JSON with the UTC timestamp, node ID `jose`, and numeric `door_open` value.
 4. Send a channel text from a second Meshtastic node on the same mesh and channel. It should appear under **Received** with the sender and time. Switching channels switches the log.
 
 The browser stores up to 250 sent and received entries per channel. Keep the page connected to receive new messages.
@@ -35,7 +35,7 @@ python mqtt_server.py
 Open http://localhost:8000. The local server relays encrypted packets to `mqtt.meshtastic.org:1883` for `msh/US/2/e/SENG3240`. The browser uses the shared key you enter to encrypt the packet and sends only the encrypted envelope to the local server.
 
 1. In **Send via MQTT**, paste the SENG3240 Base64 key. Use your assigned sender ID if you have one. Otherwise, use the generated ID, which must differ from the receiving gateway's ID.
-2. Edit the **Message** field and select **Send via MQTT**. For the sensor service, enter compact JSON, for example `{"node_id":"your_lowercase_name","timestamp":"2026-12-07T18:00:00Z","data_packs":[{"variable":"door_open","value":true}]}`. Use your actual name and current UTC timestamp.
+2. Choose **Open** or **Closed** and select **Send door state via MQTT**. The app generates the same JSON format as the Bluetooth send.
 3. Check the gateway or sensor service for delivery. The gateway needs the matching channel key, MQTT encryption, and channel Downlink. Broker acknowledgment confirms publication. The app's channel history receives through Bluetooth.
 
 A broker with an MQTT 5 WebSocket listener can also be entered directly. For that path, supplying a shared key enables encrypted packets.
