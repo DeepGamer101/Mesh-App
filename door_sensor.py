@@ -20,7 +20,7 @@ from paho.mqtt import client as mqtt
 CHANNEL = "SENG3240"
 DEFAULT_PORT = "COM3"
 DEFAULT_NODE_ID = "jose"
-DOOR_EVENT = re.compile(r"\[DetectionSensor\].*\bmsg=Door (detected|state: [01])\x07?\s*$")
+DOOR_EVENT = re.compile(r"(?:^|\[DetectionSensor\]\s+)Send message id=\d+, dest=ffffffff, msg=Door (detected|state: [01])\x07?\s*$")
 
 
 def door_state(line, open_level):
