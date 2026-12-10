@@ -2,29 +2,44 @@
 
 Mesh Link is a static HTML, CSS, and JavaScript app that connects to a Meshtastic radio over Web Bluetooth.
 
-## Run locally
+## Windows: USB + LoRa + MQTT
 
-From the repository folder, run:
+Plug the Heltec into the PC by USB. Stop Bluefy door monitoring and close
+other clients that use the radio. Install dependencies if needed:
 
 ```sh
-python -m http.server 8000 --bind 127.0.0.1
+python -m pip install meshtastic pyserial cryptography paho-mqtt
 ```
 
-Open http://localhost:8000 in a Web Bluetooth-capable browser such as desktop Chrome or Edge. If you host the app elsewhere, serve it over HTTPS.
+Double-click **Open Mesh Link.vbs**, or run `python mqtt_server.py` from
+the repository directory and open http://127.0.0.1:8000. Expand **Door sensor**
+and click **Start door monitoring**. The Windows bridge opens COM3 using the
+Meshtastic serial API, reads the configured SENG3240 channel index and key
+from the Heltec, and generates class JSON for each detected state change.
+It submits the JSON over LoRa and publishes an encrypted MQTT packet to
+the class broker using the same sender and packet ID when LoRa submission
+succeeds. No local key file is needed for this door-monitoring path.
+The bridge keeps running if the local browser tab closes. Click **Stop door
+monitoring** before switching to the phone. The USB port is released after
+the monitor stops.
 
-## View channel messages in Bluefy
+Alternatively, run `python door_sensor.py --publish` from the repository
+directory; stop with Ctrl+C. Without `--publish` the script only previews
+JSON. Use `--port COM4` (or your actual port) if it is not COM3.
 
-Open the published HTTPS page in Bluefy, connect to the radio over Bluetooth, and choose a channel to see its received messages. The Windows bridge remains available for USB/MQTT monitoring.
+The status distinguishes LoRa submission and MQTT broker acknowledgement;
+neither proves remote delivery by itself. If MQTT fails, LoRa is still
+attempted and future detected changes are processed. MQTT attempts have
+bounded network waits, and can delay queued changes during a broker outage.
+If the radio is unplugged, restart the USB monitor after reconnecting.
 
-## Report the door sensor over MQTT
+## Switching modes
 
-For automatic updates through the app, plug the door radio into this PC by USB and open Mesh Link with the Windows launcher. Expand **Door sensor** and click **Start door monitoring**. The bridge publishes changes for `jose` to `SENG3240` while monitoring is active, even if you close the browser tab. Use **Stop door monitoring** to release COM3. The PC needs the Python packages `meshtastic`, `pyserial`, `cryptography`, and `paho-mqtt`, plus the Base64 channel key in the local `.mesh-link-key` file. The app treats sensor state 0 as open.
-
-Connect the Meshtastic radio over USB and close any terminal or app already using its serial port. From the repo folder, run `python door_sensor.py` and move the door in both directions. The script uses COM3 and the JSON node ID `jose` by default. It prints JSON without publishing during this check.
-
-Verify that opening prints `{"variable":"door_open","value":1}` and closing prints `{"variable":"door_open","value":0}`. If they are reversed, add `--open-level 1`. Use `--node-id your_assigned_name` if the class assigned a different ID.
-
-After confirming the mapping, rerun with `--publish` to send encrypted SENG3240 updates using the local `.mesh-link-key` file. The watcher uses the radio's USB log because the firmware omits native Detection Sensor packets on the public broker. Press Ctrl+C to stop it.
+Use the Windows localhost page for USB + LoRa + MQTT. Use the published
+GitHub Pages site in Bluefy for Bluetooth + LoRa. The published page cannot
+access a USB connection or run the Windows Python bridge. Only run one
+monitor for the same sensor at a time, even when the radio is connected to
+USB for power.
 
 ## Phone-only door monitoring (Bluetooth + LoRa)
 
