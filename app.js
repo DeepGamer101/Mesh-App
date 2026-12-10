@@ -1,4 +1,4 @@
-import { Radio, utf8 } from "./radio.js";
+import { Radio, utf8 } from "./radio.js?v=mobile-door-1";
 
 const byId = id => document.getElementById(id);
 const connect = byId("connect");
@@ -14,6 +14,8 @@ let radio;
 let lastRadio;
 let busy = false;
 let poll;
+const isLocalBridge = ["localhost", "127.0.0.1"].includes(location.hostname);
+let mobileMonitor;
 
 function status(text, error = false) {
   byId("status").textContent = text;
@@ -51,6 +53,7 @@ function render() {
   byId("dot").classList.toggle("online", connected);
   byId("device").textContent = connected ? radio.device.name || "Meshtastic radio" : busy && !radio?.node ? "Connecting…" : "Disconnected";
   updateChannelSelection();
+  if (!isLocalBridge) renderMobileDoor();
 }
 
 function updateChannelSelection() {
@@ -150,8 +153,11 @@ function collectIncoming(connection) {
 setInterval(() => {
   if (!radio?.node || !radio.device.gatt.connected || busy || poll) return;
   const connection = radio;
-  poll = connection.drain().then(() => {
-    if (radio === connection) collectIncoming(connection);
+  poll = connection.drain().then(async () => {
+    if (radio === connection) {
+      collectIncoming(connection);
+      await sendMobileDoorEvents(connection);
+    }
   }).catch(error => {
     if (radio === connection && connection.device.gatt.connected) status("Bluetooth read failed. " + error.message, true);
   }).finally(() => {
@@ -174,6 +180,10 @@ connect.addEventListener("click", async () => {
     device.addEventListener("gattserverdisconnected", () => {
       if (radio !== connection) return;
       radio = undefined;
+      if (!isLocalBridge && mobileMonitor) {
+        mobileMonitor = undefined;
+        doorStatus.textContent = "Bluetooth disconnected. Monitoring stopped; reconnect and start again.";
+      }
       if (dialog.open) dialog.close();
       status("Bluetooth disconnected.");
       render();
@@ -277,6 +287,10 @@ async function updateDoor(path, method) {
 
 doorForm.addEventListener("submit", async event => {
   event.preventDefault();
+  if (!isLocalBridge) {
+    await toggleMobileDoor();
+    return;
+  }
   const pending = doorRequest;
   const request = (async () => {
     await pending;
@@ -295,12 +309,97 @@ async function pollDoor() {
   await pending;
   if (doorRequest === pending) doorRequest = undefined;
 }
-if (["localhost", "127.0.0.1"].includes(location.hostname)) {
+if (isLocalBridge) {
   pollDoor();
   setInterval(pollDoor, 1500);
 } else {
-  doorToggle.hidden = true;
-  doorStatus.textContent = "Start door monitoring in Mesh Link on the Windows PC connected to the ESP32 by USB.";
+  doorStatus.textContent = "Connect your door radio over Bluetooth, then start monitoring. Keep Bluefy open and the phone awake.";
+}
+
+function renderMobileDoor() {
+  const connected = Boolean(radio?.node && radio.device.gatt.connected);
+  const channel = radio?.channels.find(item => item.role > 0 && item.name === "SENG3240");
+  doorToggle.disabled = busy || !connected || (!mobileMonitor && !channel);
+  doorToggle.textContent = mobileMonitor ? "Stop door monitoring" : "Start door monitoring";
+  if (connected && !channel && !mobileMonitor) {
+    doorStatus.textContent = "The connected radio needs an active SENG3240 channel.";
+  }
+}
+
+async function toggleMobileDoor() {
+  if (busy || !radio?.node || !radio.device.gatt.connected) return;
+  const connection = radio;
+  busy = true;
+  render();
+  try {
+    await poll;
+    if (radio !== connection || !connection.device.gatt.connected) throw new Error("Radio disconnected.");
+    if (mobileMonitor) {
+      const monitor = mobileMonitor;
+      mobileMonitor = undefined;
+      await monitor.unsubscribe?.();
+      doorStatus.textContent = "Door monitoring stopped.";
+      return;
+    }
+    const channel = connection.channels.find(item => item.role > 0 && item.name === "SENG3240");
+    if (!channel) throw new Error("SENG3240 is not configured on this radio.");
+    const monitor = { connection, channel: channel.index, lastState: undefined, pending: [], count: 0 };
+    mobileMonitor = monitor;
+    try {
+      monitor.unsubscribe = await connection.watchDoor(opened => {
+        if (mobileMonitor !== monitor || radio !== connection || opened === monitor.lastState) return;
+        monitor.lastState = opened;
+        monitor.pending.push({
+          opened,
+          text: JSON.stringify({
+            node_id: "jose",
+            timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+            data_packs: [{ variable: "door_open", value: Number(opened) }],
+          }),
+          time: Date.now(),
+        });
+        doorStatus.textContent = "Door " + (opened ? "OPEN" : "CLOSED") + " — awaiting LoRa submission.";
+      });
+      if (mobileMonitor !== monitor || radio !== connection) {
+        await monitor.unsubscribe();
+        throw new Error("Radio disconnected.");
+      }
+      if (!monitor.pending.length) doorStatus.textContent = "Monitoring changes only. Move the door; keep Bluefy open.";
+    } catch (error) {
+      if (mobileMonitor === monitor) mobileMonitor = undefined;
+      throw error;
+    }
+  } catch (error) {
+    doorStatus.textContent = "Door monitoring: " + error.message;
+  } finally {
+    busy = false;
+    render();
+  }
+}
+
+async function sendMobileDoorEvents(connection) {
+  const monitor = mobileMonitor;
+  if (!monitor || monitor.connection !== connection || busy) return;
+  while (mobileMonitor === monitor && radio === connection && !busy && monitor.pending.length) {
+    const event = monitor.pending.shift();
+    try {
+      const result = await connection.sendText(monitor.channel, event.text);
+      if (mobileMonitor !== monitor || radio !== connection) return;
+      monitor.count++;
+      record(connection, {
+        direction: "sent", channel: monitor.channel, sender: connection.node,
+        id: result.id, time: event.time, text: event.text, queued: result.queued,
+      });
+      renderHistory();
+      doorStatus.textContent = "Door " + (event.opened ? "OPEN" : "CLOSED") +
+        (result.queued ? " — queued for LoRa." : " — submitted; radio queue not confirmed.") +
+        " Events submitted: " + monitor.count + ".";
+    } catch (error) {
+      // Do not automatically retry an ambiguous BLE write (could duplicate an event).
+      if (mobileMonitor === monitor) doorStatus.textContent = "Door event submission failed: " + error.message + ". Move the door again to send a new event.";
+    }
+    collectIncoming(connection);
+  }
 }
 
 render();

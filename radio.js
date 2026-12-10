@@ -2,6 +2,7 @@
 const SERVICE = "6ba1b218-15a8-461f-9fa8-5dcae273eafd";
 const TO_RADIO = "f75c76d2-129e-4dad-a1dd-7866124401e7";
 const FROM_RADIO = "2c55e69e-4993-11ed-b878-0242ac120002";
+const LOG_RADIO = "5a3d6e49-06e6-4423-9944-e9de8cdf9547";
 export const utf8 = new TextEncoder();
 const decoder = new TextDecoder();
 const fixedValue = bytes => bytes && new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, true);
@@ -74,9 +75,43 @@ export class Radio {
   async open() {
     const server = await this.device.gatt.connect();
     const service = await server.getPrimaryService(SERVICE);
+    this.service = service;
     this.outbox = await service.getCharacteristic(TO_RADIO);
     this.inbox = await service.getCharacteristic(FROM_RADIO);
     await this.sync();
+  }
+
+  // The stock DetectionSensor module does not copy its own mesh packets
+  // to the phone API. Subscribe to the radio's separate protobuf log stream.
+  async watchDoor(onEvent) {
+    const characteristic = await this.service.getCharacteristic(LOG_RADIO);
+    const handler = event => {
+      const value = event.target.value;
+      if (!value?.byteLength) return;
+      let log;
+      try {
+        log = fields(new Uint8Array(value.buffer, value.byteOffset, value.byteLength));
+      } catch {
+        return; // Ignore malformed/truncated notifications.
+      }
+      if (decoder.decode(log.get(3)) !== "DetectionSensor") return;
+      const message = decoder.decode(log.get(1));
+      const match = /\bmsg=Door (detected|state: [01])\x07?\s*$/.exec(message);
+      if (!match) return;
+      // Verified wiring: detected/1 = closed, state: 0 = open.
+      onEvent(match[1] === "state: 0");
+    };
+    characteristic.addEventListener("characteristicvaluechanged", handler);
+    try {
+      await characteristic.startNotifications();
+    } catch (error) {
+      characteristic.removeEventListener("characteristicvaluechanged", handler);
+      throw error;
+    }
+    return async () => {
+      characteristic.removeEventListener("characteristicvaluechanged", handler);
+      if (this.device.gatt.connected) await characteristic.stopNotifications();
+    };
   }
 
   async write(bytes) {
