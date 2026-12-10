@@ -313,7 +313,7 @@ if (isLocalBridge) {
   pollDoor();
   setInterval(pollDoor, 1500);
 } else {
-  doorStatus.textContent = "Connect your door radio over Bluetooth, then start monitoring. Keep Bluefy open and the phone awake.";
+  doorStatus.textContent = "Phone mode: Bluetooth + LoRa. Connect your door radio, then start monitoring. Keep Bluefy open and the phone awake.";
 }
 
 function renderMobileDoor() {

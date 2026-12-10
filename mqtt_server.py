@@ -42,10 +42,10 @@ class DoorMonitor:
 
     def run(self, open_level):
         try:
-            from door_sensor import DEFAULT_NODE_ID, DEFAULT_PORT, load_key, watch
+            from door_sensor import DEFAULT_NODE_ID, DEFAULT_PORT, watch
 
-            watch(DEFAULT_PORT, DEFAULT_NODE_ID, open_level, load_key(), self.stop_event, self.report)
-        except (OSError, ValueError, ImportError) as error:
+            watch(DEFAULT_PORT, DEFAULT_NODE_ID, open_level, True, self.stop_event, self.report)
+        except Exception as error:
             self.report(f"Door monitor could not run: {error}")
         else:
             self.report("Door monitoring stopped.")

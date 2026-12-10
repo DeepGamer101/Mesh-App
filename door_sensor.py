@@ -1,19 +1,20 @@
-"""Convert Meshtastic USB door events into encrypted SENG3240 updates."""
+"""Report USB door changes as SENG3240 LoRa text and encrypted MQTT."""
 
 import argparse
-import base64
 import json
 import re
 import secrets
 import sys
 from datetime import datetime, timezone
-from pathlib import Path
+from queue import Empty, Queue
 from threading import Event
+from time import monotonic
 
-import serial
+from meshtastic.serial_interface import SerialInterface
+from pubsub import pub
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from meshtastic.protobuf import mesh_pb2, mqtt_pb2, portnums_pb2
-from paho.mqtt import publish
+from paho.mqtt import client as mqtt
 
 
 CHANNEL = "SENG3240"
@@ -31,8 +32,8 @@ def door_state(line, open_level):
     return level == open_level
 
 
-def sensor_json(node_id, opened):
-    timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+def sensor_json(node_id, opened, timestamp=None):
+    timestamp = timestamp or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     return json.dumps({
         "node_id": node_id,
         "timestamp": timestamp,
@@ -57,41 +58,103 @@ def encrypted_message(payload, key, sender, packet_id):
     ).SerializeToString()
 
 
-def load_key():
+def publish_mqtt(topic, envelope, stop):
+    # Bound broker waits so an unavailable MQTT connection does not stop
+    # subsequent LoRa transmissions. MQTT 3.1.1 works with the public broker.
+    options = {"protocol": mqtt.MQTTv311}
+    if hasattr(mqtt, "CallbackAPIVersion"):
+        options["callback_api_version"] = mqtt.CallbackAPIVersion.VERSION2
+    client = mqtt.Client(**options)
+    client.username_pw_set("meshdev", "large4cats")
+    client.connect_timeout = 5.0
     try:
-        key = base64.b64decode(Path(__file__).with_name(".mesh-link-key").read_text().strip(), validate=True)
-        if len(key) == 32:
-            return key
-    except (OSError, ValueError):
-        pass
-    raise ValueError("Save the 32-byte Base64 channel key in the local .mesh-link-key file.")
+        client.connect("mqtt.meshtastic.org", 1883, keepalive=10)
+        deadline = monotonic() + 5
+        while not client.is_connected():
+            if stop.is_set():
+                raise RuntimeError("Monitoring stopped")
+            if monotonic() >= deadline or client.loop(timeout=0.2) != mqtt.MQTT_ERR_SUCCESS:
+                raise RuntimeError("MQTT connection not confirmed")
+        info = client.publish(topic, envelope, qos=1, retain=False)
+        if info.rc != mqtt.MQTT_ERR_SUCCESS:
+            raise RuntimeError(f"MQTT publish rejected: {info.rc}")
+        deadline = monotonic() + 5
+        while not info.is_published():
+            if stop.is_set():
+                raise RuntimeError("Monitoring stopped")
+            if monotonic() >= deadline or client.loop(timeout=0.2) != mqtt.MQTT_ERR_SUCCESS:
+                raise RuntimeError("MQTT acknowledgement not received")
+    finally:
+        client.disconnect()
 
 
-def watch(port, node_id, open_level, key, stop, report):
-    sender = secrets.randbelow(0xFFFFFFFE) + 1
-    topic = f"msh/US/2/e/{CHANNEL}/!{sender:08x}"
+def watch(port, node_id, open_level, publish_updates, stop, report):
+    events = Queue()
     last_state = None
-    with serial.Serial(port, 115200, timeout=1) as radio:
-        report(f"Watching {port}. Move the door to report its state.")
+    radio = None
+
+    def on_log(line, interface):
+        if stop.is_set() or (radio is not None and interface is not radio):
+            return
+        opened = door_state(line, open_level)
+        if opened is not None:
+            events.put((opened, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")))
+
+    pub.subscribe(on_log, "meshtastic.log.line")
+    try:
+        report(f"Connecting to {port}...")
+        radio = SerialInterface(devPath=port, timeout=20)
+        sender = radio.myInfo.my_node_num
+        channels = [ch for ch in radio.localNode.channels
+                    if ch.role != 0 and ch.settings.name == CHANNEL]
+        if len(channels) != 1:
+            raise ValueError("Configure exactly one active SENG3240 channel on the radio.")
+        channel = channels[0]
+        key = bytes(channel.settings.psk)
+        topic = f"msh/US/2/e/{CHANNEL}/!{sender:08x}"
+        mqtt_available = len(key) == 32
+        mode = "LoRa + MQTT" if publish_updates and mqtt_available else "LoRa only" if publish_updates else "preview only"
+        report(f"Connected !{sender:08x}, {CHANNEL}, channel {channel.index}. Watching changes ({mode}).")
+        if publish_updates and not mqtt_available:
+            report("MQTT unavailable: SENG3240 requires a 32-byte key. LoRa monitoring continues.")
         while not stop.is_set():
-            opened = door_state(radio.readline().decode("utf-8", errors="replace"), open_level)
-            if stop.is_set() or opened is None or opened == last_state:
+            if not radio.isConnected.is_set():
+                raise RuntimeError("USB radio disconnected.")
+            try:
+                opened, timestamp = events.get(timeout=0.25)
+            except Empty:
                 continue
-            payload = sensor_json(node_id, opened)
-            report(payload)
-            if key:
-                packet_id = secrets.randbelow(0xFFFFFFFF) + 1
-                try:
-                    publish.single(
-                        topic, encrypted_message(payload, key, sender, packet_id), qos=1,
-                        hostname="mqtt.meshtastic.org", port=1883, keepalive=10,
-                        auth={"username": "meshdev", "password": "large4cats"},
-                    )
-                except (OSError, ValueError, RuntimeError) as error:
-                    report(f"MQTT publish failed: {error}")
-                    continue
-                report(f"Door {'open' if opened else 'closed'}. Broker acknowledged publication.")
+            if stop.is_set() or opened == last_state:
+                continue
             last_state = opened
+            payload = sensor_json(node_id, opened, timestamp)
+            report(payload)
+            if not publish_updates:
+                continue
+            state = "OPEN" if opened else "CLOSED"
+            packet_id = None
+            try:
+                packet = radio.sendText(payload, channelIndex=channel.index, wantAck=False)
+                packet_id = packet.id
+                lora_status = f"LoRa submitted (ID {packet_id})"
+            except Exception as error:
+                lora_status = f"LoRa submission failed: {error}"
+            report(f"Door {state}. {lora_status}.")
+            if not mqtt_available or stop.is_set():
+                continue
+            # When LoRa succeeds, reuse its packet ID and sender for deduplication
+            # at gateways. If submission failed, MQTT remains an independent path.
+            if not packet_id:
+                packet_id = secrets.randbelow(0xFFFFFFFF) + 1
+            try:
+                publish_mqtt(topic, encrypted_message(payload, key, sender, packet_id), stop)
+                report(f"Door {state}. {lora_status}; MQTT broker acknowledged (ID {packet_id}).")
+            except Exception as error:
+                report(f"Door {state}. {lora_status}; MQTT failed: {error}.")
+    finally:
+        pub.unsubscribe(on_log, "meshtastic.log.line")
+        if radio is not None:
+            radio.close()
 
 
 def main():
@@ -99,23 +162,16 @@ def main():
     parser.add_argument("--port", default=DEFAULT_PORT)
     parser.add_argument("--node-id", default=DEFAULT_NODE_ID)
     parser.add_argument("--open-level", type=int, choices=(0, 1), default=0)
-    parser.add_argument("--publish", action="store_true", help="Send to MQTT. Otherwise print JSON only.")
+    parser.add_argument("--publish", action="store_true", help="Send LoRa and MQTT. Otherwise print JSON only.")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-z0-9_-]{1,64}", args.node_id):
         parser.error("--node-id must be 1–64 lowercase letters, digits, underscores or hyphens.")
 
-    key = None
-    if args.publish:
-        try:
-            key = load_key()
-        except ValueError as error:
-            parser.error(str(error))
-
     try:
-        watch(args.port, args.node_id, args.open_level, key, Event(), lambda text: print(text, flush=True))
+        watch(args.port, args.node_id, args.open_level, args.publish, Event(), lambda text: print(text, flush=True))
     except KeyboardInterrupt:
         return 0
-    except serial.SerialException as error:
+    except Exception as error:
         print(f"Could not use {args.port}: {error}", file=sys.stderr)
         return 1
 
