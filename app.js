@@ -1,4 +1,4 @@
-import { Radio, utf8 } from "./radio.js";
+import { Radio, utf8 } from "./radio.js?v=mobile-door-1";
 
 const byId = id => document.getElementById(id);
 const connect = byId("connect");
