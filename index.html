@@ -4,8 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mesh Link</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=class-dashboard-1">
   <script type="module" src="app.js?v=dual-mode-1"></script>
+  <script type="module" src="class_sensors.js?v=1"></script>
 </head>
 <body>
   <header class="top"><div class="brand"><span class="mark" aria-hidden="true">⌁</span> Mesh Link</div><span class="protocol">MESHTASTIC / BLE</span></header>
@@ -37,6 +38,15 @@
       </section>
     </div>
     <p id="status" role="status" aria-live="polite"></p>
+    <section class="panel class-dashboard" aria-labelledby="class-sensor-title">
+      <div class="row history-heading">
+        <h2 id="class-sensor-title">Live class sensors</h2>
+        <button id="class-sensor-refresh" class="quiet" type="button">Refresh</button>
+      </div>
+      <p id="class-sensor-status" class="hint" role="status">Connecting to class API…</p>
+      <div id="class-sensor-grid" class="class-sensor-grid"></div>
+      <p class="hint">Latest reported readings from the class server. No radio connection required. Times are displayed in your local time zone. Null values mean no reading is available.</p>
+    </section>
     <section class="panel history" aria-labelledby="history-title">
       <div class="row history-heading">
         <h2 id="history-title">Channel history</h2>
