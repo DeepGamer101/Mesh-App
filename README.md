@@ -77,3 +77,20 @@ events during disconnection or suspension can be missed, and rapid changes
 inside the firmware's minimum interval can be missed. Queue confirmation
 does not prove remote delivery. Do not run the USB bridge for the same
 sensor at the same time, or you may generate duplicate class reports.
+
+## Live class sensor dashboard
+
+The Live class sensors panel reads the class sensor API every five seconds
+after each completed request and supports manual refresh. It displays all
+known and newly discovered fields, their latest value, reporting node and
+local-time timestamp. Missing readings show No data, and an API failure
+leaves the last displayed readings visible with an error notice. Units are
+not assumed where the API does not specify them. No radio is required.
+
+The local Windows server proxies the fixed HTTPS class API endpoint to avoid
+browser cross-origin restrictions. Restart the local server after updating.
+The GitHub Pages version requests the API directly and requires the class
+server to allow cross-origin requests; if blocked, use the local site.
+This dashboard is read-only and does not change door monitoring or publish
+MQTT messages. It shows the latest server snapshot, not every event or a
+historical archive.
