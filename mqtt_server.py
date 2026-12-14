@@ -8,6 +8,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Event, Lock, Thread
+from urllib.request import Request, urlopen
 
 from paho.mqtt import publish
 
@@ -59,6 +60,25 @@ class Handler(SimpleHTTPRequestHandler):
             super().log_message(format, *args)
 
     def do_GET(self):
+        if self.path == "/api/class-sensors":
+            if self.headers.get("Host") not in LOCAL_HOSTS:
+                self.reply(403, "Open Mesh Link on localhost.")
+                return
+            try:
+                request = Request("https://nodered.nicktorstenson.com/sensor-api",
+                                  headers={"Accept": "application/json", "Cache-Control": "no-cache"})
+                with urlopen(request, timeout=7) as response:
+                    raw = response.read(262145)
+                if len(raw) > 262144:
+                    raise ValueError("Response too large")
+                data = json.loads(raw)
+                if not isinstance(data, dict) or not isinstance(data.get("values"), dict) or not isinstance(data.get("meta"), dict):
+                    raise ValueError("Unexpected response")
+            except (OSError, ValueError):
+                self.reply(502, "Class sensor API unavailable.")
+                return
+            self.reply(200, result={"values": data["values"], "meta": data["meta"]})
+            return
         if self.path == "/api/mqtt/health":
             self.reply(200, result={"service": "mesh-link-mqtt"})
             return
@@ -83,7 +103,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def send_head(self):
         if self.path.split("?", 1)[0] not in {
-            "/", "/index.html", "/app.js", "/mqtt.js", "/radio.js", "/style.css"
+            "/", "/index.html", "/app.js", "/mqtt.js", "/radio.js", "/style.css", "/class_sensors.js"
         }:
             self.send_error(404)
             return None
