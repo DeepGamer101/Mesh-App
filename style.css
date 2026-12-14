@@ -66,3 +66,11 @@ dialog::backdrop { background: #061013cc; }
 #history-storage { margin-top: .8rem; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 680px) { .layout, .history-sections { grid-template-columns: 1fr; } }
+
+/* Read-only class sensor dashboard */
+.class-dashboard { margin-top: 1rem; }
+.class-sensor-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .75rem; margin: 1rem 0; }
+.class-sensor-card { min-width: 0; border: 1px solid var(--border); border-radius: .65rem; padding: .85rem; background: #101e22; overflow-wrap: anywhere; }
+.class-sensor-card h3 { color: #d5e4e5; }
+.class-sensor-value { color: var(--mint); font-size: 1.45rem; font-weight: 700; font-variant-numeric: tabular-nums; margin: .3rem 0 .45rem; }
+.class-sensor-card.no-reading .class-sensor-value { color: var(--muted); font-size: 1.1rem; }
