@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mesh Link</title>
   <link rel="stylesheet" href="style.css?v=class-dashboard-1">
-  <script type="module" src="app.js?v=custom-message-1"></script>
+  <script type="module" src="app.js?v=bluetooth-composer-2"></script>
   <script type="module" src="class_sensors.js?v=1"></script>
 </head>
 <body>
@@ -26,14 +26,15 @@
         </section>
       </aside>
       <section class="panel composer">
-        <h2>Door monitoring</h2>
+        <h2>Messaging and door monitoring</h2>
         <label>Channel log<select id="target" disabled><option value="">Select a channel</option></select></label>
         <form id="custom-form" class="mqtt">
           <h2>Send a custom message</h2>
+          <label id="custom-transport-label" hidden>Connection<select id="custom-transport"><option value="ble" selected>Bluetooth + LoRa</option><option value="usb">USB + LoRa</option></select></label>
           <label>Message<textarea id="custom-text" rows="3" maxlength="200" required placeholder="Type a message…"></textarea></label>
           <p id="custom-hint" class="hint">200 UTF-8 bytes maximum. Broadcast over LoRa.</p>
           <button id="custom-send" class="primary" type="submit" disabled>Send message</button>
-          <p id="custom-status" class="hint" role="status">Connect your radio to send a message.</p>
+          <p id="custom-status" class="hint" role="status">Connect via Bluetooth and select a channel to send a message.</p>
         </form>
         <details class="mqtt">
           <summary>Door sensor</summary>
