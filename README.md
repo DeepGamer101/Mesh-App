@@ -142,3 +142,17 @@ mirrored. This is publish-only, not an MQTT subscription or receive log.
 The relay option defaults off, and its token is not stored in localStorage.
 The public broker must permit the relay's network connection. Test with
 one valid sensor event and compare the API timestamp before relying on it.
+
+### Choose the custom message transport
+
+The Send via dropdown controls manual messages on both the hosted and local
+website. LoRa only (Bluetooth) is the default and requires no MQTT relay.
+MQTT only publishes over the configured cloud relay without sending a LoRa
+packet from the connected radio. LoRa + MQTT submits LoRa first and mirrors
+with the same packet ID, unless LoRa submission fails. For either MQTT
+option, connect via Bluetooth to load the SENG3240 key and sender ID, and
+enter the Worker URL and relay token. MQTT requires internet. A broker or
+gateway may independently forward MQTT traffic to LoRa; MQTT-only here means
+no local radio transmission initiated by Mesh Link. The separate checkbox
+still controls MQTT mirroring of automatic phone door events. Windows USB
+monitoring and its optional custom LoRa transport are unchanged.
