@@ -107,3 +107,13 @@ explicitly published to MQTT by this feature. A radio gateway could still
 forward it. Submission does not confirm remote reception. The local
 composer reports its latest submission status; it does not add USB text
 to the Bluetooth-only channel history. No new dependencies are needed.
+
+### Independent Bluetooth custom messaging
+
+The custom composer defaults to Bluetooth + LoRa on both the local and hosted
+website. Click Connect via Bluetooth, select an active channel (such as
+SENG3240), type text and send. Door monitoring is not needed. Bluetooth
+messages use the selected channel and existing sent history. On localhost,
+USB + LoRa remains an optional connection choice and uses the existing USB
+door worker when running. Prefer one radio connection mode at a time; stop
+USB monitoring before connecting the same radio over Bluetooth if necessary.
