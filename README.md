@@ -117,3 +117,28 @@ messages use the selected channel and existing sent history. On localhost,
 USB + LoRa remains an optional connection choice and uses the existing USB
 door worker when running. Prefer one radio connection mode at a time; stop
 USB monitoring before connecting the same radio over Bluetooth if necessary.
+
+## Optional cloud MQTT relay (Bluetooth + LoRa + MQTT)
+
+Create a Cloudflare Worker using Start with Hello World, then replace its
+code with cloudflare-worker.js from this repository and deploy. Under the
+Worker's Settings > Variables and Secrets add a secret named RELAY_TOKEN
+with a long random value, and deploy again if prompted. Do not commit the
+secret or channel key. The relay only connects to mqtt.meshtastic.org:1883
+and requires the token and an allowed Mesh Link browser origin. The token
+travels in the WebSocket request URL over TLS; keep it private and avoid
+logging full URLs. The broker-side TCP leg on port 1883 is not TLS.
+
+In Mesh Link expand Cloud MQTT relay, enter your own Worker HTTPS URL and
+secret, and enable the checkbox. Connect the radio over Bluetooth and select
+SENG3240. The browser uses the key read from the radio, sends LoRa first,
+then publishes the encrypted MQTT envelope using the same sender and packet
+ID. This works for manual text on both sites and automatic door events on
+the hosted phone page. No USB backend is needed for the hosted page. A
+plain custom text may not be interpreted as a sensor reading by the class
+API. The Windows USB monitor remains unchanged. MQTT acknowledgment does
+not guarantee class ingestion, and a failed Bluetooth submission is not
+mirrored. This is publish-only, not an MQTT subscription or receive log.
+The relay option defaults off, and its token is not stored in localStorage.
+The public broker must permit the relay's network connection. Test with
+one valid sensor event and compare the API timestamp before relying on it.
