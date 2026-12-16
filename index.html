@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mesh Link</title>
   <link rel="stylesheet" href="style.css?v=class-dashboard-1">
-  <script type="module" src="app.js?v=bluetooth-composer-2"></script>
+  <script type="module" src="app.js?v=cloud-mqtt-1"></script>
   <script type="module" src="class_sensors.js?v=1"></script>
 </head>
 <body>
@@ -28,6 +28,16 @@
       <section class="panel composer">
         <h2>Messaging and door monitoring</h2>
         <label>Channel log<select id="target" disabled><option value="">Select a channel</option></select></label>
+        <details class="mqtt">
+          <summary>Cloud MQTT relay (optional)</summary>
+          <div class="mqtt">
+            <label>Worker URL<input id="relay-url" type="url" placeholder="https://your-worker.workers.dev"></label>
+            <label>Relay access token<input id="relay-token" type="password" autocomplete="off" placeholder="Your Worker RELAY_TOKEN"></label>
+            <label class="row"><span>Also publish Bluetooth messages and phone door events to MQTT</span><input id="relay-enabled" type="checkbox" style="width:auto"></label>
+            <p class="hint">Uses the connected SENG3240 radio's key. LoRa still works with this option off. Token stays in this page only.</p>
+            <p id="relay-status" class="hint" role="status">MQTT relay disabled.</p>
+          </div>
+        </details>
         <form id="custom-form" class="mqtt">
           <h2>Send a custom message</h2>
           <label id="custom-transport-label" hidden>Connection<select id="custom-transport"><option value="ble" selected>Bluetooth + LoRa</option><option value="usb">USB + LoRa</option></select></label>
