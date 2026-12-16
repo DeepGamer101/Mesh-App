@@ -94,3 +94,16 @@ server to allow cross-origin requests; if blocked, use the local site.
 This dashboard is read-only and does not change door monitoring or publish
 MQTT messages. It shows the latest server snapshot, not every event or a
 historical archive.
+
+## Custom text messages
+
+Enter a message (up to 200 UTF-8 bytes) and click Send message. On Windows,
+start door monitoring first; the custom composer uses the same USB worker
+and SENG3240 radio channel without opening COM3 twice. The door monitor
+continues normally. On the hosted Bluetooth page, connect and choose a
+channel; outgoing text appears in the browser's existing sent history.
+Custom text is a LoRa broadcast, not a class sensor update, and is not
+explicitly published to MQTT by this feature. A radio gateway could still
+forward it. Submission does not confirm remote reception. The local
+composer reports its latest submission status; it does not add USB text
+to the Bluetooth-only channel history. No new dependencies are needed.

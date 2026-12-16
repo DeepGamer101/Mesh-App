@@ -7,6 +7,7 @@ import sys
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from queue import Queue
 from threading import Event, Lock, Thread
 from urllib.request import Request, urlopen
 
@@ -22,21 +23,52 @@ class DoorMonitor:
         self.stop_event = Event()
         self.thread = None
         self.message = "Plug the door radio into this PC by USB."
+        self.custom_messages = Queue(maxsize=1)
+        self.custom_ready = False
+        self.custom_pending = False
+        self.custom_status = "Start door monitoring to connect the USB radio."
 
     def status(self):
         with self.lock:
             running = self.thread is not None and self.thread.is_alive()
-            return {"running": running, "stopping": running and self.stop_event.is_set(), "message": self.message}
+            return {"running": running, "stopping": running and self.stop_event.is_set(), "message": self.message,
+                    "custom_ready": running and self.custom_ready and not self.stop_event.is_set(),
+                    "custom_pending": self.custom_pending, "custom_status": self.custom_status}
 
     def report(self, message):
         with self.lock:
             self.message = message
+
+    def mark_custom_ready(self):
+        with self.lock:
+            self.custom_ready = True
+            self.custom_status = "Ready to send on SENG3240."
+
+    def finish_custom(self, message):
+        with self.lock:
+            self.custom_pending = False
+            self.custom_status = message
+
+    def enqueue_custom(self, text):
+        with self.lock:
+            if not self.custom_ready or self.stop_event.is_set() or self.thread is None or not self.thread.is_alive():
+                return False
+            if self.custom_pending:
+                return False
+            self.custom_messages.put_nowait(text)
+            self.custom_pending = True
+            self.custom_status = "Queued in USB bridge; waiting for radio submission."
+            return True
 
     def start(self, open_level):
         with self.lock:
             if self.thread is not None and self.thread.is_alive():
                 return
             self.stop_event.clear()
+            self.custom_messages = Queue(maxsize=1)
+            self.custom_ready = False
+            self.custom_pending = False
+            self.custom_status = "Connecting to USB radio…"
             self.message = "Opening door radio on COM3…"
             self.thread = Thread(target=self.run, args=(open_level,), daemon=True)
             self.thread.start()
@@ -45,11 +77,20 @@ class DoorMonitor:
         try:
             from door_sensor import DEFAULT_NODE_ID, DEFAULT_PORT, watch
 
-            watch(DEFAULT_PORT, DEFAULT_NODE_ID, open_level, True, self.stop_event, self.report)
+            watch(DEFAULT_PORT, DEFAULT_NODE_ID, open_level, True, self.stop_event, self.report,
+                  self.custom_messages, self.mark_custom_ready, self.finish_custom)
         except Exception as error:
             self.report(f"Door monitor could not run: {error}")
         else:
             self.report("Door monitoring stopped.")
+        finally:
+            with self.lock:
+                self.custom_ready = False
+                if self.custom_pending:
+                    self.custom_status = "Monitor stopped before submission could be confirmed."
+                else:
+                    self.custom_status = "Start door monitoring to connect the USB radio."
+                self.custom_pending = False
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -131,6 +172,22 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path == "/api/door/stop":
             self.door.stop_event.set()
             self.reply(200, result=self.door.status())
+            return
+        if self.path == "/api/message/send":
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if self.headers.get_content_type() != "application/json" or not 0 < size <= 4096:
+                    raise ValueError
+                text = json.loads(self.rfile.read(size))["text"]
+                if not isinstance(text, str) or not text.strip() or len(text.encode("utf-8")) > 200:
+                    raise ValueError
+            except (KeyError, TypeError, ValueError):
+                self.reply(400, "Enter a nonempty message of at most 200 UTF-8 bytes.")
+                return
+            if not self.door.enqueue_custom(text):
+                self.reply(409, "USB radio not ready, stopping, or another message is pending.")
+                return
+            self.reply(202, result=self.door.status())
             return
         if self.path != "/api/mqtt/publish":
             self.reply(404, "Unknown endpoint.")
