@@ -130,8 +130,9 @@ travels in the WebSocket request URL over TLS; keep it private and avoid
 logging full URLs. The broker-side TCP leg on port 1883 is not TLS.
 
 In Mesh Link expand Cloud MQTT relay, enter your own Worker HTTPS URL and
-secret, and enable the checkbox. Connect the radio over Bluetooth and select
-SENG3240. The browser uses the key read from the radio, sends LoRa first,
+secret, then choose an MQTT transport in the manual Send via dropdown.
+Enable the separate checkbox for automatic phone door events. Connect the
+radio over Bluetooth and select SENG3240. The browser uses the key read from the radio, sends LoRa first,
 then publishes the encrypted MQTT envelope using the same sender and packet
 ID. This works for manual text on both sites and automatic door events on
 the hosted phone page. No USB backend is needed for the hosted page. A
