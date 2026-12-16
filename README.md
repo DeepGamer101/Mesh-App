@@ -97,13 +97,23 @@ historical archive.
 
 ## Custom text messages
 
-Enter a message (up to 200 UTF-8 bytes) and click Send message. On Windows,
-start door monitoring first; the custom composer uses the same USB worker
-and SENG3240 radio channel without opening COM3 twice. The door monitor
-continues normally. On the hosted Bluetooth page, connect and choose a
-channel; outgoing text appears in the browser's existing sent history.
+Enter a message (up to 200 UTF-8 bytes) and click Send message. Bluetooth
+is the default on both Windows localhost and the hosted page. Connect via
+Bluetooth and choose a channel; outgoing text appears in the browser's
+existing sent history. The optional Windows USB mode requires the door
+worker and uses its existing SENG3240 radio connection.
 Custom text is a LoRa broadcast, not a class sensor update, and is not
 explicitly published to MQTT by this feature. A radio gateway could still
 forward it. Submission does not confirm remote reception. The local
 composer reports its latest submission status; it does not add USB text
 to the Bluetooth-only channel history. No new dependencies are needed.
+
+### Independent Bluetooth custom messaging
+
+The custom composer defaults to Bluetooth + LoRa on both the local and hosted
+website. Click Connect via Bluetooth, select an active channel (such as
+SENG3240), type text and send. Door monitoring is not needed. Bluetooth
+messages use the selected channel and existing sent history. On localhost,
+USB + LoRa remains an optional connection choice and uses the existing USB
+door worker when running. Prefer one radio connection mode at a time; stop
+USB monitoring before connecting the same radio over Bluetooth if necessary.
