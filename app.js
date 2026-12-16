@@ -1,4 +1,5 @@
 import { Radio, utf8 } from "./radio.js?v=mobile-door-1";
+import { publishMeshText } from "./mqtt.js?v=cloud-mqtt-1";
 
 const byId = id => document.getElementById(id);
 const connect = byId("connect");
@@ -16,6 +17,49 @@ let busy = false;
 let poll;
 const isLocalBridge = ["localhost", "127.0.0.1"].includes(location.hostname);
 let mobileMonitor;
+const relayUrl = byId("relay-url");
+const relayToken = byId("relay-token");
+const relayEnabled = byId("relay-enabled");
+const relayStatus = byId("relay-status");
+try { relayUrl.value = localStorage.getItem("mesh-link.worker-url") || ""; } catch {}
+relayUrl.addEventListener("change", () => {
+  try { localStorage.setItem("mesh-link.worker-url", relayUrl.value.trim()); } catch {}
+});
+relayEnabled.addEventListener("change", () => {
+  relayStatus.textContent = relayEnabled.checked ? "MQTT enabled for the next Bluetooth send." : "MQTT relay disabled.";
+  renderCustom();
+});
+async function mirrorToMqtt(connection, channelIndex, text, id) {
+  if (!relayEnabled.checked) return "";
+  relayStatus.textContent = "Publishing to MQTT…";
+  try {
+    const channel = connection.channels.find(ch => ch.index === channelIndex && ch.role > 0);
+    if (channel?.name !== "SENG3240" || channel.key.length !== 32)
+      throw new Error("Select the SENG3240 channel with its 32-byte key.");
+    const endpoint = new URL(relayUrl.value.trim());
+    if (!["https:", "wss:"].includes(endpoint.protocol) || !endpoint.hostname.endsWith(".workers.dev") ||
+        endpoint.username || endpoint.password || endpoint.port)
+      throw new Error("Enter your own HTTPS workers.dev URL.");
+    const token = relayToken.value.trim();
+    if (!token) throw new Error("Enter the Worker relay access token.");
+    endpoint.protocol = "wss:";
+    endpoint.pathname = "/mqtt";
+    endpoint.search = "";
+    endpoint.hash = "";
+    endpoint.searchParams.set("token", token);
+    await publishMeshText({
+      endpoint: endpoint.href, root: "msh/US", channel: channel.name,
+      sender: "!" + connection.node.toString(16).padStart(8, "0"),
+      username: "meshdev", password: "large4cats",
+      psk: btoa(String.fromCharCode(...channel.key)), packetIdentifier: id
+    }, text);
+    relayStatus.textContent = "MQTT broker acknowledged (ID " + id + ").";
+    return " MQTT broker acknowledged.";
+  } catch (error) {
+    relayStatus.textContent = "MQTT not confirmed. Check Worker URL, token, channel and internet.";
+    return " MQTT not confirmed.";
+  }
+}
 let usbCustomReady = false;
 let usbCustomPending = false;
 let customSending = false;
@@ -37,7 +81,7 @@ function renderCustom() {
   const ready = useUsbForCustom() ? usbCustomReady && !usbCustomPending : connected && target.value !== "" && !busy;
   customTransport.disabled = customSending;
   customSend.disabled = customSending || !ready || !customText.value.trim() || length > 200;
-  byId("custom-hint").textContent = `${length}/200 UTF-8 bytes · LoRa broadcast · ${useUsbForCustom() ? "SENG3240 via USB" : "Bluetooth · selected channel"}`;
+  byId("custom-hint").textContent = `${length}/200 UTF-8 bytes · ${!useUsbForCustom() && relayEnabled.checked ? "LoRa + MQTT" : "LoRa broadcast"} · ${useUsbForCustom() ? "SENG3240 via USB" : "Bluetooth · selected channel"}`;
 }
 customText.addEventListener("input", renderCustom);
 customForm.addEventListener("submit", async event => {
@@ -67,7 +111,7 @@ customForm.addEventListener("submit", async event => {
       record(connection, {direction:"sent", channel, sender:connection.node, id:result.id, time:Date.now(), text, queued:result.queued});
       collectIncoming(connection);
       renderHistory();
-      customStatus.textContent = result.queued ? "Queued by radio for LoRa. Remote delivery not confirmed." : "Submitted to radio; queue and remote delivery not confirmed.";
+      customStatus.textContent = (result.queued ? "Queued by radio for LoRa. Remote delivery not confirmed." : "Submitted to radio; queue and remote delivery not confirmed.") + await mirrorToMqtt(connection, channel, text, result.id);
     }
     if (customText.value.trim() === text) customText.value = "";
   } catch (error) {
@@ -464,6 +508,8 @@ async function sendMobileDoorEvents(connection) {
       doorStatus.textContent = "Door " + (event.opened ? "OPEN" : "CLOSED") +
         (result.queued ? " — queued for LoRa." : " — submitted; radio queue not confirmed.") +
         " Events submitted: " + monitor.count + ".";
+      const mqttResult = await mirrorToMqtt(connection, monitor.channel, event.text, result.id);
+      if (mobileMonitor === monitor && radio === connection) doorStatus.textContent += mqttResult;
     } catch (error) {
       // Do not automatically retry an ambiguous BLE write (could duplicate an event).
       if (mobileMonitor === monitor) doorStatus.textContent = "Door event submission failed: " + error.message + ". Move the door again to send a new event.";

@@ -17,7 +17,7 @@ function loadClient() {
   return library;
 }
 
-export async function publishMeshText({ endpoint, root, channel, sender, username, password, psk }, text) {
+export async function publishMeshText({ endpoint, root, channel, sender, username, password, psk, packetIdentifier }, text) {
   const publicBroker = endpoint === "mqtt://mqtt.meshtastic.org:1883";
   if (!publicBroker && !/^wss?:\/\//i.test(endpoint)) {
     throw new Error("Use the prefilled public broker or enter a ws:// or wss:// broker URL.");
@@ -31,7 +31,8 @@ export async function publishMeshText({ endpoint, root, channel, sender, usernam
 
   const publisher = sender.toLowerCase();
   const from = Number.parseInt(publisher.slice(1), 16);
-  const id = packetId();
+  const id = packetIdentifier ?? packetId();
+  if (!Number.isInteger(id) || id < 1 || id > 0xffffffff) throw new Error("Invalid packet ID.");
   const data = Uint8Array.from([...uint(1, 1), ...blob(2, utf8.encode(text))]);
   let payload = blob(4, data);
   let channelField = [];
@@ -80,7 +81,7 @@ export async function publishMeshText({ endpoint, root, channel, sender, usernam
   }
   const mqtt = await loadClient();
   const client = mqtt.connect(endpoint, {
-    protocolVersion: 5,
+    protocolVersion: 4,
     username: username || undefined,
     password: password || undefined,
     connectTimeout: 10000,
