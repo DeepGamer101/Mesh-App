@@ -88,7 +88,8 @@ def publish_mqtt(topic, envelope, stop):
         client.disconnect()
 
 
-def watch(port, node_id, open_level, publish_updates, stop, report):
+def watch(port, node_id, open_level, publish_updates, stop, report,
+          custom_messages=None, custom_ready=None, custom_result=None):
     events = Queue()
     last_state = None
     radio = None
@@ -117,9 +118,24 @@ def watch(port, node_id, open_level, publish_updates, stop, report):
         report(f"Connected !{sender:08x}, {CHANNEL}, channel {channel.index}. Watching changes ({mode}).")
         if publish_updates and not mqtt_available:
             report("MQTT unavailable: SENG3240 requires a 32-byte key. LoRa monitoring continues.")
+        if custom_ready is not None:
+            custom_ready()
         while not stop.is_set():
             if not radio.isConnected.is_set():
                 raise RuntimeError("USB radio disconnected.")
+            # Use the existing radio on this worker, never a second COM3 connection.
+            if custom_messages is not None:
+                try:
+                    text = custom_messages.get_nowait()
+                except Empty:
+                    pass
+                else:
+                    if not stop.is_set():
+                        try:
+                            packet = radio.sendText(text, channelIndex=channel.index, wantAck=False)
+                            custom_result(f"LoRa submitted (ID {packet.id}). Remote delivery not confirmed.")
+                        except Exception as error:
+                            custom_result(f"Custom message submission failed: {error}")
             try:
                 opened, timestamp = events.get(timeout=0.25)
             except Empty:
