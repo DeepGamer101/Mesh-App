@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mesh Link</title>
   <link rel="stylesheet" href="style.css?v=class-dashboard-1">
-  <script type="module" src="app.js?v=cloud-mqtt-1"></script>
+  <script type="module" src="app.js?v=send-mode-1"></script>
   <script type="module" src="class_sensors.js?v=1"></script>
 </head>
 <body>
@@ -33,16 +33,16 @@
           <div class="mqtt">
             <label>Worker URL<input id="relay-url" type="url" placeholder="https://your-worker.workers.dev"></label>
             <label>Relay access token<input id="relay-token" type="password" autocomplete="off" placeholder="Your Worker RELAY_TOKEN"></label>
-            <label class="row"><span>Also publish Bluetooth messages and phone door events to MQTT</span><input id="relay-enabled" type="checkbox" style="width:auto"></label>
-            <p class="hint">Uses the connected SENG3240 radio's key. LoRa still works with this option off. Token stays in this page only.</p>
+            <label class="row"><span>Also publish automatic phone door events to MQTT</span><input id="relay-enabled" type="checkbox" style="width:auto"></label>
+            <p class="hint">Uses the connected SENG3240 radio's key. Choose the custom message transport below. This checkbox controls automatic phone door events only. Token stays in this page only.</p>
             <p id="relay-status" class="hint" role="status">MQTT relay disabled.</p>
           </div>
         </details>
         <form id="custom-form" class="mqtt">
           <h2>Send a custom message</h2>
-          <label id="custom-transport-label" hidden>Connection<select id="custom-transport"><option value="ble" selected>Bluetooth + LoRa</option><option value="usb">USB + LoRa</option></select></label>
+          <label id="custom-transport-label">Send via<select id="custom-transport"><option value="ble" selected>LoRa only (Bluetooth)</option><option value="mqtt">MQTT only (internet)</option><option value="both">LoRa + MQTT</option><option value="usb">LoRa only (USB)</option></select></label>
           <label>Message<textarea id="custom-text" rows="3" maxlength="200" required placeholder="Type a message…"></textarea></label>
-          <p id="custom-hint" class="hint">200 UTF-8 bytes maximum. Broadcast over LoRa.</p>
+          <p id="custom-hint" class="hint">200 UTF-8 bytes maximum. Select how to send your message.</p>
           <button id="custom-send" class="primary" type="submit" disabled>Send message</button>
           <p id="custom-status" class="hint" role="status">Connect via Bluetooth and select a channel to send a message.</p>
         </form>

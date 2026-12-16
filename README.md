@@ -130,8 +130,9 @@ travels in the WebSocket request URL over TLS; keep it private and avoid
 logging full URLs. The broker-side TCP leg on port 1883 is not TLS.
 
 In Mesh Link expand Cloud MQTT relay, enter your own Worker HTTPS URL and
-secret, and enable the checkbox. Connect the radio over Bluetooth and select
-SENG3240. The browser uses the key read from the radio, sends LoRa first,
+secret, then choose an MQTT transport in the manual Send via dropdown.
+Enable the separate checkbox for automatic phone door events. Connect the
+radio over Bluetooth and select SENG3240. The browser uses the key read from the radio, sends LoRa first,
 then publishes the encrypted MQTT envelope using the same sender and packet
 ID. This works for manual text on both sites and automatic door events on
 the hosted phone page. No USB backend is needed for the hosted page. A
@@ -142,3 +143,17 @@ mirrored. This is publish-only, not an MQTT subscription or receive log.
 The relay option defaults off, and its token is not stored in localStorage.
 The public broker must permit the relay's network connection. Test with
 one valid sensor event and compare the API timestamp before relying on it.
+
+### Choose the custom message transport
+
+The Send via dropdown controls manual messages on both the hosted and local
+website. LoRa only (Bluetooth) is the default and requires no MQTT relay.
+MQTT only publishes over the configured cloud relay without sending a LoRa
+packet from the connected radio. LoRa + MQTT submits LoRa first and mirrors
+with the same packet ID, unless LoRa submission fails. For either MQTT
+option, connect via Bluetooth to load the SENG3240 key and sender ID, and
+enter the Worker URL and relay token. MQTT requires internet. A broker or
+gateway may independently forward MQTT traffic to LoRa; MQTT-only here means
+no local radio transmission initiated by Mesh Link. The separate checkbox
+still controls MQTT mirroring of automatic phone door events. Windows USB
+monitoring and its optional custom LoRa transport are unchanged.

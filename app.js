@@ -1,4 +1,4 @@
-import { Radio, utf8 } from "./radio.js?v=mobile-door-1";
+import { Radio, utf8, packetId } from "./radio.js?v=mobile-door-1";
 import { publishMeshText } from "./mqtt.js?v=cloud-mqtt-1";
 
 const byId = id => document.getElementById(id);
@@ -26,11 +26,10 @@ relayUrl.addEventListener("change", () => {
   try { localStorage.setItem("mesh-link.worker-url", relayUrl.value.trim()); } catch {}
 });
 relayEnabled.addEventListener("change", () => {
-  relayStatus.textContent = relayEnabled.checked ? "MQTT enabled for the next Bluetooth send." : "MQTT relay disabled.";
+  relayStatus.textContent = relayEnabled.checked ? "Automatic phone door events will also use MQTT." : "Automatic phone door MQTT disabled.";
   renderCustom();
 });
-async function mirrorToMqtt(connection, channelIndex, text, id) {
-  if (!relayEnabled.checked) return "";
+async function publishToMqtt(connection, channelIndex, text, id) {
   relayStatus.textContent = "Publishing to MQTT…";
   try {
     const channel = connection.channels.find(ch => ch.index === channelIndex && ch.role > 0);
@@ -54,10 +53,10 @@ async function mirrorToMqtt(connection, channelIndex, text, id) {
       psk: btoa(String.fromCharCode(...channel.key)), packetIdentifier: id
     }, text);
     relayStatus.textContent = "MQTT broker acknowledged (ID " + id + ").";
-    return " MQTT broker acknowledged.";
+    return true;
   } catch (error) {
     relayStatus.textContent = "MQTT not confirmed. Check Worker URL, token, channel and internet.";
-    return " MQTT not confirmed.";
+    return false;
   }
 }
 let usbCustomReady = false;
@@ -68,28 +67,34 @@ const customText = byId("custom-text");
 const customSend = byId("custom-send");
 const customStatus = byId("custom-status");
 const customTransport = byId("custom-transport");
-byId("custom-transport-label").hidden = !isLocalBridge;
+if (!isLocalBridge) customTransport.querySelector('option[value="usb"]').remove();
 const useUsbForCustom = () => isLocalBridge && customTransport.value === "usb";
+const customUsesMqtt = () => ["mqtt", "both"].includes(customTransport.value);
 let latestUsbCustomStatus = "Start door monitoring to use the USB connection.";
 customTransport.addEventListener("change", () => {
-  customStatus.textContent = useUsbForCustom() ? latestUsbCustomStatus : "Connect via Bluetooth and select a channel, then send a message.";
+  customStatus.textContent = useUsbForCustom() ? latestUsbCustomStatus : customUsesMqtt() ? "Connect via Bluetooth to load SENG3240, and configure your Cloud MQTT relay." : "Connect via Bluetooth and select a channel, then send a message.";
   renderCustom();
 });
 function renderCustom() {
   const length = utf8.encode(customText.value).length;
   const connected = Boolean(radio?.node && radio.device.gatt.connected);
   const ready = useUsbForCustom() ? usbCustomReady && !usbCustomPending : connected && target.value !== "" && !busy;
+  const selectedChannel = radio?.channels.find(ch => String(ch.index) === target.value && ch.role > 0);
+  const mqttReady = !customUsesMqtt() || (selectedChannel?.name === "SENG3240" && selectedChannel.key.length === 32 && relayUrl.value.trim() && relayToken.value.trim());
   customTransport.disabled = customSending;
-  customSend.disabled = customSending || !ready || !customText.value.trim() || length > 200;
-  byId("custom-hint").textContent = `${length}/200 UTF-8 bytes · ${!useUsbForCustom() && relayEnabled.checked ? "LoRa + MQTT" : "LoRa broadcast"} · ${useUsbForCustom() ? "SENG3240 via USB" : "Bluetooth · selected channel"}`;
+  customSend.disabled = customSending || !ready || !mqttReady || !customText.value.trim() || length > 200;
+  byId("custom-hint").textContent = `${length}/200 UTF-8 bytes · ${customTransport.selectedOptions[0].textContent}${!mqttReady ? " · configure relay and select SENG3240" : ""}`;
 }
 customText.addEventListener("input", renderCustom);
+relayUrl.addEventListener("input", renderCustom);
+relayToken.addEventListener("input", renderCustom);
 customForm.addEventListener("submit", async event => {
   event.preventDefault();
   renderCustom();
   if (customSend.disabled) return;
   const text = customText.value.trim();
   const viaUsb = useUsbForCustom();
+  const mode = customTransport.value;
   customSending = true;
   if (!viaUsb) busy = true;
   render();
@@ -107,11 +112,21 @@ customForm.addEventListener("submit", async event => {
       const channel = Number(target.value);
       await poll;
       if (radio !== connection || !connection.device.gatt.connected) throw new Error("Radio disconnected.");
-      const result = await connection.sendText(channel, text);
-      record(connection, {direction:"sent", channel, sender:connection.node, id:result.id, time:Date.now(), text, queued:result.queued});
+      // MQTT-only never calls sendText: Bluetooth is used only for radio settings.
+      const result = mode === "mqtt" ? null : await connection.sendText(channel, text);
+      const id = result?.id ?? packetId();
+      let mqttAck = false;
+      if (mode === "mqtt" || mode === "both") {
+        mqttAck = await publishToMqtt(connection, channel, text, id);
+        if (!result && !mqttAck) throw new Error("MQTT publication not confirmed.");
+      }
+      record(connection, {direction:"sent", channel, sender:connection.node, id, time:Date.now(), text,
+        queued:result?.queued, transport:mode === "mqtt" ? "mqtt" : mqttAck ? "both" : "lora"});
       collectIncoming(connection);
       renderHistory();
-      customStatus.textContent = (result.queued ? "Queued by radio for LoRa. Remote delivery not confirmed." : "Submitted to radio; queue and remote delivery not confirmed.") + await mirrorToMqtt(connection, channel, text, result.id);
+      const loraStatus = result ? (result.queued ? "Queued by radio for LoRa. Remote delivery not confirmed." : "Submitted to radio; queue and remote delivery not confirmed.") : "";
+      const mqttStatus = mode === "mqtt" || mode === "both" ? (mqttAck ? "MQTT broker acknowledged." : "MQTT not confirmed.") : "";
+      customStatus.textContent = [loraStatus, mqttStatus].filter(Boolean).join(" ");
     }
     if (customText.value.trim() === text) customText.value = "";
   } catch (error) {
@@ -225,7 +240,7 @@ function renderHistory() {
     const direction = document.createElement("strong");
     if (entry.direction === "sent") {
       direction.className = "sent";
-      direction.textContent = entry.queued === true ? "Queued by radio" : "Sent to radio";
+      direction.textContent = entry.transport === "mqtt" ? "MQTT broker acknowledged" : entry.transport === "both" ? "LoRa submitted + MQTT acknowledged" : entry.queued === true ? "Queued by radio" : "Sent to radio";
     } else {
       direction.textContent = entry.sender ? "Received from !" + entry.sender.toString(16).padStart(8, "0") : "Received";
     }
@@ -508,8 +523,10 @@ async function sendMobileDoorEvents(connection) {
       doorStatus.textContent = "Door " + (event.opened ? "OPEN" : "CLOSED") +
         (result.queued ? " — queued for LoRa." : " — submitted; radio queue not confirmed.") +
         " Events submitted: " + monitor.count + ".";
-      const mqttResult = await mirrorToMqtt(connection, monitor.channel, event.text, result.id);
-      if (mobileMonitor === monitor && radio === connection) doorStatus.textContent += mqttResult;
+      if (relayEnabled.checked) {
+        const mqttAck = await publishToMqtt(connection, monitor.channel, event.text, result.id);
+        if (mobileMonitor === monitor && radio === connection) doorStatus.textContent += mqttAck ? " MQTT broker acknowledged." : " MQTT not confirmed.";
+      }
     } catch (error) {
       // Do not automatically retry an ambiguous BLE write (could duplicate an event).
       if (mobileMonitor === monitor) doorStatus.textContent = "Door event submission failed: " + error.message + ". Move the door again to send a new event.";
