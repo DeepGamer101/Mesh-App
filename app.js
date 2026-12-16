@@ -16,6 +16,57 @@ let busy = false;
 let poll;
 const isLocalBridge = ["localhost", "127.0.0.1"].includes(location.hostname);
 let mobileMonitor;
+let usbCustomReady = false;
+let usbCustomPending = false;
+let customSending = false;
+const customForm = byId("custom-form");
+const customText = byId("custom-text");
+const customSend = byId("custom-send");
+const customStatus = byId("custom-status");
+function renderCustom() {
+  const length = utf8.encode(customText.value).length;
+  const connected = Boolean(radio?.node && radio.device.gatt.connected);
+  const ready = isLocalBridge ? usbCustomReady && !usbCustomPending : connected && target.value !== "" && !busy;
+  customSend.disabled = customSending || !ready || !customText.value.trim() || length > 200;
+  byId("custom-hint").textContent = `${length}/200 UTF-8 bytes · LoRa broadcast · ${isLocalBridge ? "SENG3240 (start door monitoring first)" : "selected channel"}`;
+}
+customText.addEventListener("input", renderCustom);
+customForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  renderCustom();
+  if (customSend.disabled) return;
+  const text = customText.value.trim();
+  customSending = true;
+  if (!isLocalBridge) busy = true;
+  render();
+  customStatus.textContent = "Submitting message…";
+  try {
+    if (isLocalBridge) {
+      const response = await fetch("/api/message/send", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({text}), signal: AbortSignal.timeout(5000)});
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "USB submission request failed.");
+      usbCustomPending = data.custom_pending;
+      customStatus.textContent = data.custom_status;
+    } else {
+      const connection = radio;
+      const channel = Number(target.value);
+      await poll;
+      if (radio !== connection || !connection.device.gatt.connected) throw new Error("Radio disconnected.");
+      const result = await connection.sendText(channel, text);
+      record(connection, {direction:"sent", channel, sender:connection.node, id:result.id, time:Date.now(), text, queued:result.queued});
+      collectIncoming(connection);
+      renderHistory();
+      customStatus.textContent = result.queued ? "Queued by radio for LoRa. Remote delivery not confirmed." : "Submitted to radio; queue and remote delivery not confirmed.";
+    }
+    if (customText.value.trim() === text) customText.value = "";
+  } catch (error) {
+    customStatus.textContent = error.message + " Check status before retrying.";
+  } finally {
+    customSending = false;
+    if (!isLocalBridge) busy = false;
+    render();
+  }
+});
 
 function status(text, error = false) {
   byId("status").textContent = text;
@@ -61,6 +112,7 @@ function updateChannelSelection() {
     item.setAttribute("aria-pressed", item.dataset.index === target.value);
   }
   renderHistory();
+  renderCustom();
 }
 
 function storageKey(connection, channel) {
@@ -276,10 +328,16 @@ async function updateDoor(path, method) {
     if (!response.ok) throw new Error("Open Mesh Link with the Windows launcher to monitor the door.");
     const status = await response.json();
     doorRunning = status.running;
+    usbCustomReady = Boolean(status.custom_ready);
+    usbCustomPending = Boolean(status.custom_pending);
+    if (!customSending) customStatus.textContent = status.custom_status || "Restart the updated local bridge.";
+    renderCustom();
     doorToggle.disabled = status.stopping;
     doorToggle.textContent = status.running ? "Stop door monitoring" : "Start door monitoring";
     doorStatus.textContent = status.stopping ? "Stopping door monitoring…" : status.message;
   } catch (error) {
+    usbCustomReady = false;
+    renderCustom();
     doorToggle.disabled = true;
     doorStatus.textContent = error.name === "TimeoutError" ? "The local bridge did not respond. Retrying…" : error.message;
   }
