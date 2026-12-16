@@ -23,12 +23,21 @@ const customForm = byId("custom-form");
 const customText = byId("custom-text");
 const customSend = byId("custom-send");
 const customStatus = byId("custom-status");
+const customTransport = byId("custom-transport");
+byId("custom-transport-label").hidden = !isLocalBridge;
+const useUsbForCustom = () => isLocalBridge && customTransport.value === "usb";
+let latestUsbCustomStatus = "Start door monitoring to use the USB connection.";
+customTransport.addEventListener("change", () => {
+  customStatus.textContent = useUsbForCustom() ? latestUsbCustomStatus : "Connect via Bluetooth and select a channel, then send a message.";
+  renderCustom();
+});
 function renderCustom() {
   const length = utf8.encode(customText.value).length;
   const connected = Boolean(radio?.node && radio.device.gatt.connected);
-  const ready = isLocalBridge ? usbCustomReady && !usbCustomPending : connected && target.value !== "" && !busy;
+  const ready = useUsbForCustom() ? usbCustomReady && !usbCustomPending : connected && target.value !== "" && !busy;
+  customTransport.disabled = customSending;
   customSend.disabled = customSending || !ready || !customText.value.trim() || length > 200;
-  byId("custom-hint").textContent = `${length}/200 UTF-8 bytes · LoRa broadcast · ${isLocalBridge ? "SENG3240 (start door monitoring first)" : "selected channel"}`;
+  byId("custom-hint").textContent = `${length}/200 UTF-8 bytes · LoRa broadcast · ${useUsbForCustom() ? "SENG3240 via USB" : "Bluetooth · selected channel"}`;
 }
 customText.addEventListener("input", renderCustom);
 customForm.addEventListener("submit", async event => {
@@ -36,16 +45,18 @@ customForm.addEventListener("submit", async event => {
   renderCustom();
   if (customSend.disabled) return;
   const text = customText.value.trim();
+  const viaUsb = useUsbForCustom();
   customSending = true;
-  if (!isLocalBridge) busy = true;
+  if (!viaUsb) busy = true;
   render();
   customStatus.textContent = "Submitting message…";
   try {
-    if (isLocalBridge) {
+    if (viaUsb) {
       const response = await fetch("/api/message/send", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({text}), signal: AbortSignal.timeout(5000)});
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "USB submission request failed.");
       usbCustomPending = data.custom_pending;
+      latestUsbCustomStatus = data.custom_status;
       customStatus.textContent = data.custom_status;
     } else {
       const connection = radio;
@@ -63,7 +74,7 @@ customForm.addEventListener("submit", async event => {
     customStatus.textContent = error.message + " Check status before retrying.";
   } finally {
     customSending = false;
-    if (!isLocalBridge) busy = false;
+    if (!viaUsb) busy = false;
     render();
   }
 });
@@ -330,7 +341,8 @@ async function updateDoor(path, method) {
     doorRunning = status.running;
     usbCustomReady = Boolean(status.custom_ready);
     usbCustomPending = Boolean(status.custom_pending);
-    if (!customSending) customStatus.textContent = status.custom_status || "Restart the updated local bridge.";
+    latestUsbCustomStatus = status.custom_status || "Restart the updated local bridge.";
+    if (useUsbForCustom() && !customSending) customStatus.textContent = latestUsbCustomStatus;
     renderCustom();
     doorToggle.disabled = status.stopping;
     doorToggle.textContent = status.running ? "Stop door monitoring" : "Start door monitoring";
